@@ -5,11 +5,11 @@
     "handle": "UC5cxxXjrQcHnWqh_KtiCpDg",
     "resolvedId": "UC5cxxXjrQcHnWqh_KtiCpDg",
     "subs": 10000,
-    "totalViews": 2015778,
+    "totalViews": 2023877,
     "videos": 140,
-    "avgViews": 14398,
-    "viewsPerSub": 1.44,
-    "efficiency": 1439.8,
+    "avgViews": 14456,
+    "viewsPerSub": 1.45,
+    "efficiency": 1445.6,
     "growth": 0.0
   },
   "competitors_gr": [
@@ -17,11 +17,11 @@
       "name": "ZAVRAS FISHING",
       "handle": "@ZavrasFishing",
       "subs": 104000,
-      "totalViews": 42893579,
+      "totalViews": 42923259,
       "videos": 495,
-      "avgViews": 86654,
+      "avgViews": 86714,
       "viewsPerSub": 0.83,
-      "efficiency": 833.2,
+      "efficiency": 833.8,
       "growth": 0.0,
       "resolvedId": "UC0YNIZgZ_b72kdHMXHKfw_Q",
       "history": [
@@ -132,6 +132,10 @@
         {
           "date": "2026-12-17",
           "subs": 104000
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 104000
         }
       ]
     },
@@ -139,11 +143,11 @@
       "name": "sotosvasi",
       "handle": "@sotosvasi",
       "subs": 82300,
-      "totalViews": 51479116,
+      "totalViews": 51487061,
       "videos": 1150,
-      "avgViews": 44764,
+      "avgViews": 44771,
       "viewsPerSub": 0.54,
-      "efficiency": 543.9,
+      "efficiency": 544.0,
       "growth": 0.0,
       "resolvedId": "UC10R3iZHjnRFUkoWLuzgdYA",
       "history": [
@@ -254,6 +258,10 @@
         {
           "date": "2026-12-17",
           "subs": 82300
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 82300
         }
       ]
     },
@@ -261,11 +269,11 @@
       "name": "Μάρκος Βιδάλης",
       "handle": "@MarkosVidalis",
       "subs": 69900,
-      "totalViews": 18368513,
-      "videos": 610,
-      "avgViews": 30112,
+      "totalViews": 18387549,
+      "videos": 612,
+      "avgViews": 30045,
       "viewsPerSub": 0.43,
-      "efficiency": 430.8,
+      "efficiency": 429.8,
       "growth": 0.0,
       "resolvedId": "UCJef4iuCvuyX5dPpuzsqE0Q",
       "history": [
@@ -376,19 +384,23 @@
         {
           "date": "2026-12-17",
           "subs": 69900
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 69900
         }
       ]
     },
     {
       "name": "Giannis Mastrogiannakis",
       "handle": "@giannismastrogiannakis",
-      "subs": 78000,
-      "totalViews": 2359785,
+      "subs": 78200,
+      "totalViews": 2363773,
       "videos": 217,
-      "avgViews": 10875,
+      "avgViews": 10893,
       "viewsPerSub": 0.14,
-      "efficiency": 139.4,
-      "growth": 0.13,
+      "efficiency": 139.3,
+      "growth": 0.26,
       "resolvedId": "UCmZAZvjULVJ8FW-2vWuisgQ",
       "history": [
         {
@@ -498,6 +510,10 @@
         {
           "date": "2026-12-17",
           "subs": 78000
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 78200
         }
       ]
     },
@@ -505,11 +521,11 @@
       "name": "Kostas Antoniadis",
       "handle": "@TheKwstasantoniadis",
       "subs": 44300,
-      "totalViews": 10063112,
+      "totalViews": 10064524,
       "videos": 240,
-      "avgViews": 41930,
+      "avgViews": 41936,
       "viewsPerSub": 0.95,
-      "efficiency": 946.5,
+      "efficiency": 946.6,
       "growth": 0.0,
       "resolvedId": "UCOJHT-ZgMVSyD0Ehaomi1tQ",
       "history": [
@@ -620,6 +636,10 @@
         {
           "date": "2026-12-17",
           "subs": 44300
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 44300
         }
       ]
     },
@@ -627,11 +647,11 @@
       "name": "michael trifo",
       "handle": "@michaeltrifo6610",
       "subs": 34600,
-      "totalViews": 21733664,
-      "videos": 4969,
-      "avgViews": 4374,
+      "totalViews": 21742079,
+      "videos": 4979,
+      "avgViews": 4367,
       "viewsPerSub": 0.13,
-      "efficiency": 126.4,
+      "efficiency": 126.2,
       "growth": 0.0,
       "resolvedId": "UCKyv_gdvE4cq0gBqxkvHhcQ",
       "history": [
@@ -742,6 +762,10 @@
         {
           "date": "2026-12-17",
           "subs": 34600
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 34600
         }
       ]
     },
@@ -749,11 +773,11 @@
       "name": "Milonakis Kayak Fishing",
       "handle": "UCw9pG7yAviPN8RluqZJ7Uiw",
       "subs": 35200,
-      "totalViews": 7788556,
-      "videos": 814,
-      "avgViews": 9568,
+      "totalViews": 7793205,
+      "videos": 815,
+      "avgViews": 9562,
       "viewsPerSub": 0.27,
-      "efficiency": 271.8,
+      "efficiency": 271.6,
       "growth": 0.0,
       "resolvedId": "UCw9pG7yAviPN8RluqZJ7Uiw",
       "history": [
@@ -864,6 +888,10 @@
         {
           "date": "2026-12-17",
           "subs": 35200
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 35200
         }
       ]
     },
@@ -871,12 +899,12 @@
       "name": "Giorgos Kazoulis",
       "handle": "@giorgoskazoulis4928",
       "subs": 25700,
-      "totalViews": 13414226,
+      "totalViews": 13427824,
       "videos": 199,
-      "avgViews": 67408,
-      "viewsPerSub": 2.62,
-      "efficiency": 2622.9,
-      "growth": 0.39,
+      "avgViews": 67477,
+      "viewsPerSub": 2.63,
+      "efficiency": 2625.6,
+      "growth": 0.0,
       "resolvedId": "UCXZ_02oECxHkKOTbqyur7fQ",
       "history": [
         {
@@ -986,19 +1014,23 @@
         {
           "date": "2026-12-17",
           "subs": 25700
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 25700
         }
       ]
     },
     {
       "name": "Spinning By Tyrikos",
       "handle": "UC08kPE-YyUVe2gQac8nCqqw",
-      "subs": 21100,
-      "totalViews": 4387477,
-      "videos": 248,
-      "avgViews": 17691,
-      "viewsPerSub": 0.84,
-      "efficiency": 838.4,
-      "growth": 0.0,
+      "subs": 21200,
+      "totalViews": 4393628,
+      "videos": 250,
+      "avgViews": 17575,
+      "viewsPerSub": 0.83,
+      "efficiency": 829.0,
+      "growth": 0.47,
       "resolvedId": "UC08kPE-YyUVe2gQac8nCqqw",
       "history": [
         {
@@ -1108,6 +1140,10 @@
         {
           "date": "2026-12-17",
           "subs": 21100
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 21200
         }
       ]
     },
@@ -1115,11 +1151,11 @@
       "name": "SifisFishing",
       "handle": "@SifisFishing",
       "subs": 21100,
-      "totalViews": 4735958,
-      "videos": 183,
-      "avgViews": 25880,
-      "viewsPerSub": 1.23,
-      "efficiency": 1226.5,
+      "totalViews": 4747054,
+      "videos": 184,
+      "avgViews": 25799,
+      "viewsPerSub": 1.22,
+      "efficiency": 1222.7,
       "growth": 0.0,
       "resolvedId": "UCErFq9E7Ts4PY9JF7pY6oZg",
       "history": [
@@ -1230,6 +1266,10 @@
         {
           "date": "2026-12-17",
           "subs": 21100
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 21100
         }
       ]
     },
@@ -1237,12 +1277,12 @@
       "name": "Tsouros Marine",
       "handle": "UC5cxxXjrQcHnWqh_KtiCpDg",
       "subs": 10000,
-      "totalViews": 2015778,
+      "totalViews": 2023877,
       "videos": 140,
-      "avgViews": 14398,
-      "viewsPerSub": 1.44,
-      "efficiency": 1439.8,
-      "growth": 0.3,
+      "avgViews": 14456,
+      "viewsPerSub": 1.45,
+      "efficiency": 1445.6,
+      "growth": 0.0,
       "resolvedId": "UC5cxxXjrQcHnWqh_KtiCpDg",
       "history": [
         {
@@ -1352,19 +1392,23 @@
         {
           "date": "2026-12-17",
           "subs": 10000
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 10000
         }
       ]
     },
     {
       "name": "Owrka",
       "handle": "UCpy-2GjgEjnx97N_aan0XFQ",
-      "subs": 5830,
-      "totalViews": 1840308,
-      "videos": 101,
-      "avgViews": 18221,
-      "viewsPerSub": 3.13,
-      "efficiency": 3125.4,
-      "growth": 0.0,
+      "subs": 5850,
+      "totalViews": 1858559,
+      "videos": 104,
+      "avgViews": 17871,
+      "viewsPerSub": 3.05,
+      "efficiency": 3054.9,
+      "growth": 0.34,
       "resolvedId": "UCpy-2GjgEjnx97N_aan0XFQ",
       "history": [
         {
@@ -1474,6 +1518,10 @@
         {
           "date": "2026-12-17",
           "subs": 5830
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 5850
         }
       ]
     },
@@ -1481,11 +1529,11 @@
       "name": "Paraktios Fishing",
       "handle": "@paraktiosfishing",
       "subs": 16200,
-      "totalViews": 5166633,
+      "totalViews": 5169418,
       "videos": 245,
-      "avgViews": 21088,
+      "avgViews": 21100,
       "viewsPerSub": 1.3,
-      "efficiency": 1301.7,
+      "efficiency": 1302.5,
       "growth": 0.0,
       "resolvedId": "UC3PLyNG6z4q-r0IC33NkSOA",
       "history": [
@@ -1596,6 +1644,10 @@
         {
           "date": "2026-12-17",
           "subs": 16200
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 16200
         }
       ]
     },
@@ -1603,11 +1655,11 @@
       "name": "NerdFishing",
       "handle": "@Nerd-Fishing",
       "subs": 5250,
-      "totalViews": 478974,
+      "totalViews": 479425,
       "videos": 67,
-      "avgViews": 7149,
+      "avgViews": 7156,
       "viewsPerSub": 1.36,
-      "efficiency": 1361.7,
+      "efficiency": 1363.0,
       "growth": 0.0,
       "resolvedId": "UCgyWFDsoZBlCxPhgiecAewg",
       "history": [
@@ -1718,19 +1770,23 @@
         {
           "date": "2026-12-17",
           "subs": 5250
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 5250
         }
       ]
     },
     {
       "name": " GB Luring",
       "handle": "@gb_luring",
-      "subs": 7040,
-      "totalViews": 2052861,
-      "videos": 365,
+      "subs": 7060,
+      "totalViews": 2058552,
+      "videos": 366,
       "avgViews": 5624,
       "viewsPerSub": 0.8,
-      "efficiency": 798.9,
-      "growth": 0.0,
+      "efficiency": 796.6,
+      "growth": 0.28,
       "resolvedId": "UCEapwJES4ymi9NoYI0eOKWw",
       "history": [
         {
@@ -1840,6 +1896,10 @@
         {
           "date": "2026-12-17",
           "subs": 7040
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 7060
         }
       ]
     },
@@ -1847,11 +1907,11 @@
       "name": " Aris Karlas",
       "handle": "@ariskarlas",
       "subs": 9980,
-      "totalViews": 1861116,
+      "totalViews": 1863194,
       "videos": 98,
-      "avgViews": 18991,
-      "viewsPerSub": 1.9,
-      "efficiency": 1902.9,
+      "avgViews": 19012,
+      "viewsPerSub": 1.91,
+      "efficiency": 1905.0,
       "growth": 0.0,
       "resolvedId": "UC-JhcS1zP-t1OLf2r92MoNA",
       "history": [
@@ -1962,19 +2022,23 @@
         {
           "date": "2026-12-17",
           "subs": 9980
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 9980
         }
       ]
     },
     {
       "name": " Manos Hortarias",
       "handle": "@hortisman-fishing",
-      "subs": 9280,
-      "totalViews": 870124,
+      "subs": 9330,
+      "totalViews": 871195,
       "videos": 98,
-      "avgViews": 8879,
-      "viewsPerSub": 0.96,
-      "efficiency": 956.8,
-      "growth": 0.11,
+      "avgViews": 8890,
+      "viewsPerSub": 0.95,
+      "efficiency": 952.8,
+      "growth": 0.54,
       "resolvedId": "UCNiq1IXmxf9hFS6gNeSL3HA",
       "history": [
         {
@@ -2084,6 +2148,10 @@
         {
           "date": "2026-12-17",
           "subs": 9280
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 9330
         }
       ]
     },
@@ -2091,11 +2159,11 @@
       "name": "George Prasinos",
       "handle": "@GeorgePrasinos",
       "subs": 14600,
-      "totalViews": 4734130,
+      "totalViews": 4736972,
       "videos": 315,
-      "avgViews": 15029,
+      "avgViews": 15038,
       "viewsPerSub": 1.03,
-      "efficiency": 1029.4,
+      "efficiency": 1030.0,
       "growth": 0.0,
       "resolvedId": "UCqINdFBUbMKZ3bn1YcsQlvg",
       "history": [
@@ -2206,19 +2274,23 @@
         {
           "date": "2026-12-17",
           "subs": 14600
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 14600
         }
       ]
     },
     {
       "name": "Fish Run And Fun",
       "handle": "@Kasteras",
-      "subs": 9620,
-      "totalViews": 5042580,
+      "subs": 9630,
+      "totalViews": 5059797,
       "videos": 472,
-      "avgViews": 10683,
+      "avgViews": 10720,
       "viewsPerSub": 1.11,
-      "efficiency": 1110.5,
-      "growth": 0.0,
+      "efficiency": 1113.2,
+      "growth": 0.1,
       "resolvedId": "UCIXjNhyuCFSfJw35dT6WIxA",
       "history": [
         {
@@ -2328,6 +2400,10 @@
         {
           "date": "2026-12-17",
           "subs": 9620
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 9630
         }
       ]
     },
@@ -2335,11 +2411,11 @@
       "name": "Katsel Spinner - Fishing Adventures",
       "handle": "@katselspinner5823",
       "subs": 8260,
-      "totalViews": 2497221,
+      "totalViews": 2498341,
       "videos": 302,
-      "avgViews": 8269,
+      "avgViews": 8273,
       "viewsPerSub": 1.0,
-      "efficiency": 1001.1,
+      "efficiency": 1001.6,
       "growth": 0.0,
       "resolvedId": "UCndE2IbPF8C4wcu7T0WRXuA",
       "history": [
@@ -2450,19 +2526,23 @@
         {
           "date": "2026-12-17",
           "subs": 8260
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 8260
         }
       ]
     },
     {
       "name": "Tsourmas Fishing",
       "handle": "@tsourmasfishing",
-      "subs": 4290,
-      "totalViews": 1285083,
-      "videos": 246,
-      "avgViews": 5224,
-      "viewsPerSub": 1.22,
-      "efficiency": 1217.7,
-      "growth": 0.0,
+      "subs": 4300,
+      "totalViews": 1289224,
+      "videos": 247,
+      "avgViews": 5220,
+      "viewsPerSub": 1.21,
+      "efficiency": 1214.0,
+      "growth": 0.23,
       "resolvedId": "UC345ISRgvIaAEjgTwACpnBw",
       "history": [
         {
@@ -2572,19 +2652,23 @@
         {
           "date": "2026-12-17",
           "subs": 4290
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 4300
         }
       ]
     },
     {
       "name": "FISHBITE",
       "handle": "@fishbite",
-      "subs": 1910,
-      "totalViews": 840872,
+      "subs": 1900,
+      "totalViews": 841268,
       "videos": 131,
-      "avgViews": 6419,
-      "viewsPerSub": 3.36,
-      "efficiency": 3360.7,
-      "growth": 0.0,
+      "avgViews": 6422,
+      "viewsPerSub": 3.38,
+      "efficiency": 3380.0,
+      "growth": -0.52,
       "resolvedId": "UC3zxYOEOjoWIOuZTrz8SS5Q",
       "history": [
         {
@@ -2694,6 +2778,10 @@
         {
           "date": "2026-12-17",
           "subs": 1910
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 1900
         }
       ]
     },
@@ -2701,11 +2789,11 @@
       "name": "Argy fishing ",
       "handle": "@Argy_fishing",
       "subs": 1650,
-      "totalViews": 207495,
+      "totalViews": 209620,
       "videos": 47,
-      "avgViews": 4415,
-      "viewsPerSub": 2.68,
-      "efficiency": 2675.8,
+      "avgViews": 4460,
+      "viewsPerSub": 2.7,
+      "efficiency": 2703.0,
       "growth": 0.0,
       "resolvedId": "UCXriKebajNhE1unM98JQ4hQ",
       "history": [
@@ -2816,6 +2904,10 @@
         {
           "date": "2026-12-17",
           "subs": 1650
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 1650
         }
       ]
     },
@@ -2823,12 +2915,12 @@
       "name": "Fishnofish ",
       "handle": "@Fishnofish-ioulios",
       "subs": 9140,
-      "totalViews": 5127335,
+      "totalViews": 5143368,
       "videos": 388,
-      "avgViews": 13215,
+      "avgViews": 13256,
       "viewsPerSub": 1.45,
-      "efficiency": 1445.8,
-      "growth": 0.11,
+      "efficiency": 1450.3,
+      "growth": 0.0,
       "resolvedId": "UCdeqWv8Pgd8bX7ak-yAHgBQ",
       "history": [
         {
@@ -2938,6 +3030,10 @@
         {
           "date": "2026-12-17",
           "subs": 9140
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 9140
         }
       ]
     },
@@ -2945,11 +3041,11 @@
       "name": "Salt & Cast",
       "handle": "@SaltAndCast",
       "subs": 175,
-      "totalViews": 85338,
+      "totalViews": 85462,
       "videos": 24,
-      "avgViews": 3556,
-      "viewsPerSub": 20.32,
-      "efficiency": 20320.0,
+      "avgViews": 3561,
+      "viewsPerSub": 20.35,
+      "efficiency": 20348.6,
       "growth": 0.0,
       "resolvedId": "UCIeJ3-HYSblDHskyoj1VJ2g",
       "history": [
@@ -3060,19 +3156,23 @@
         {
           "date": "2026-12-17",
           "subs": 175
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 175
         }
       ]
     },
     {
       "name": "Giannis Morfonios",
       "handle": "@john-morf",
-      "subs": 982,
-      "totalViews": 160337,
+      "subs": 983,
+      "totalViews": 160801,
       "videos": 50,
-      "avgViews": 3207,
+      "avgViews": 3216,
       "viewsPerSub": 3.27,
-      "efficiency": 3265.8,
-      "growth": 0.0,
+      "efficiency": 3271.6,
+      "growth": 0.1,
       "resolvedId": "UCyiXPqbi_cezP1JpDJYTaSQ",
       "history": [
         {
@@ -3182,6 +3282,10 @@
         {
           "date": "2026-12-17",
           "subs": 982
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 983
         }
       ]
     },
@@ -3189,11 +3293,11 @@
       "name": " Adventures with Atsi",
       "handle": "@atsiadventures",
       "subs": 3800,
-      "totalViews": 1384335,
+      "totalViews": 1384609,
       "videos": 165,
-      "avgViews": 8390,
+      "avgViews": 8392,
       "viewsPerSub": 2.21,
-      "efficiency": 2207.9,
+      "efficiency": 2208.4,
       "growth": 0.0,
       "resolvedId": "UCkBFwueSm1MhQpQ4jMH8-kQ",
       "history": [
@@ -3304,6 +3408,10 @@
         {
           "date": "2026-12-17",
           "subs": 3800
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 3800
         }
       ]
     },
@@ -3311,11 +3419,11 @@
       "name": "The Salty Stalker ",
       "handle": "@TheSaltyStalker",
       "subs": 2130,
-      "totalViews": 178351,
+      "totalViews": 179303,
       "videos": 91,
-      "avgViews": 1960,
+      "avgViews": 1970,
       "viewsPerSub": 0.92,
-      "efficiency": 920.2,
+      "efficiency": 924.9,
       "growth": 0.0,
       "resolvedId": "UCbR77TAApBk4MBdvSL8Onhg",
       "history": [
@@ -3426,6 +3534,10 @@
         {
           "date": "2026-12-17",
           "subs": 2130
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 2130
         }
       ]
     },
@@ -3433,11 +3545,11 @@
       "name": "Fishing in Greece - We Fish Together",
       "handle": "@FishinginGreeceWeFishTogether",
       "subs": 16500,
-      "totalViews": 5142994,
-      "videos": 656,
-      "avgViews": 7840,
-      "viewsPerSub": 0.48,
-      "efficiency": 475.2,
+      "totalViews": 5149875,
+      "videos": 658,
+      "avgViews": 7827,
+      "viewsPerSub": 0.47,
+      "efficiency": 474.4,
       "growth": 0.0,
       "resolvedId": "UC1Gu-DLFcdYDYl7bis-DcBQ",
       "history": [
@@ -3548,6 +3660,10 @@
         {
           "date": "2026-12-17",
           "subs": 16500
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 16500
         }
       ]
     },
@@ -3555,11 +3671,11 @@
       "name": "DARIVIANAKIS FISHING STORE",
       "handle": "@darivianakis-fishingstore",
       "subs": 13000,
-      "totalViews": 1338397,
+      "totalViews": 1339268,
       "videos": 333,
-      "avgViews": 4019,
+      "avgViews": 4022,
       "viewsPerSub": 0.31,
-      "efficiency": 309.2,
+      "efficiency": 309.4,
       "growth": 0.0,
       "resolvedId": "UC8uFiFnZr17rMhttyV6D-fw",
       "history": [
@@ -3670,6 +3786,10 @@
         {
           "date": "2026-12-17",
           "subs": 13000
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 13000
         }
       ]
     },
@@ -3677,11 +3797,11 @@
       "name": "Anglermania Trading LTD TV",
       "handle": "@AnglermaniaTV",
       "subs": 2990,
-      "totalViews": 498253,
+      "totalViews": 498403,
       "videos": 38,
-      "avgViews": 13112,
+      "avgViews": 13116,
       "viewsPerSub": 4.39,
-      "efficiency": 4385.3,
+      "efficiency": 4386.6,
       "growth": 0.0,
       "resolvedId": "UCzluYA1YfdRmurIweM69N9w",
       "history": [
@@ -3792,6 +3912,10 @@
         {
           "date": "2026-12-17",
           "subs": 2990
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 2990
         }
       ]
     },
@@ -3799,11 +3923,11 @@
       "name": "Skalis Outdoor",
       "handle": "@skalis.outdoor",
       "subs": 5590,
-      "totalViews": 967113,
+      "totalViews": 968281,
       "videos": 121,
-      "avgViews": 7993,
+      "avgViews": 8002,
       "viewsPerSub": 1.43,
-      "efficiency": 1429.9,
+      "efficiency": 1431.5,
       "growth": 0.0,
       "resolvedId": "UCNjaSKF3UpLIbAaKa-Ub3Iw",
       "history": [
@@ -3914,6 +4038,10 @@
         {
           "date": "2026-12-17",
           "subs": 5590
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 5590
         }
       ]
     },
@@ -3921,11 +4049,11 @@
       "name": "Vaggelis Tsiakiris Fishing For Fun",
       "handle": "@VaggelisTsiakirisFishingForFun",
       "subs": 7970,
-      "totalViews": 1306435,
-      "videos": 322,
-      "avgViews": 4057,
-      "viewsPerSub": 0.51,
-      "efficiency": 509.0,
+      "totalViews": 1309190,
+      "videos": 327,
+      "avgViews": 4004,
+      "viewsPerSub": 0.5,
+      "efficiency": 502.4,
       "growth": 0.0,
       "resolvedId": "UCG93jOpOQcwGd6BmuqdJVhA",
       "history": [
@@ -4036,6 +4164,10 @@
         {
           "date": "2026-12-17",
           "subs": 7970
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 7970
         }
       ]
     },
@@ -4043,11 +4175,11 @@
       "name": "Thrace Fishing Adventures ",
       "handle": "@ThraceFishingAdventures",
       "subs": 3780,
-      "totalViews": 709958,
+      "totalViews": 710555,
       "videos": 126,
-      "avgViews": 5635,
+      "avgViews": 5639,
       "viewsPerSub": 1.49,
-      "efficiency": 1490.7,
+      "efficiency": 1491.8,
       "growth": 0.0,
       "resolvedId": "UCrjNlMj08vGSuVVHc_-l26A",
       "history": [
@@ -4158,19 +4290,23 @@
         {
           "date": "2026-12-17",
           "subs": 3780
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 3780
         }
       ]
     },
     {
       "name": "Fishing LABoratory",
       "handle": "@fishinglaboratory7696",
-      "subs": 8600,
-      "totalViews": 12042022,
-      "videos": 501,
-      "avgViews": 24036,
+      "subs": 8610,
+      "totalViews": 12053313,
+      "videos": 502,
+      "avgViews": 24011,
       "viewsPerSub": 2.79,
-      "efficiency": 2794.9,
-      "growth": 0.0,
+      "efficiency": 2788.7,
+      "growth": 0.12,
       "resolvedId": "UCH8RO3fykH0Bit3xuadMIRA",
       "history": [
         {
@@ -4280,6 +4416,10 @@
         {
           "date": "2026-12-17",
           "subs": 8600
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 8610
         }
       ]
     },
@@ -4287,11 +4427,11 @@
       "name": "Harry's fishing",
       "handle": "@Harrysfishing1982",
       "subs": 2780,
-      "totalViews": 1387680,
+      "totalViews": 1391124,
       "videos": 124,
-      "avgViews": 11191,
-      "viewsPerSub": 4.03,
-      "efficiency": 4025.5,
+      "avgViews": 11219,
+      "viewsPerSub": 4.04,
+      "efficiency": 4035.6,
       "growth": 0.0,
       "resolvedId": "UCnMA2MDPCSFAfDvaGGyPk7Q",
       "history": [
@@ -4402,19 +4542,23 @@
         {
           "date": "2026-12-17",
           "subs": 2780
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 2780
         }
       ]
     },
     {
       "name": "Jigging Zone",
       "handle": "@JiggingZone",
-      "subs": 6440,
-      "totalViews": 9413350,
-      "videos": 1866,
-      "avgViews": 5045,
+      "subs": 6470,
+      "totalViews": 9454490,
+      "videos": 1883,
+      "avgViews": 5021,
       "viewsPerSub": 0.78,
-      "efficiency": 783.4,
-      "growth": 0.16,
+      "efficiency": 776.0,
+      "growth": 0.47,
       "resolvedId": "UCTvjGSXY5sCAJv_qCR2yfng",
       "history": [
         {
@@ -4524,6 +4668,10 @@
         {
           "date": "2026-12-17",
           "subs": 6440
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 6470
         }
       ]
     },
@@ -4531,11 +4679,11 @@
       "name": "GT LRF MADNESS",
       "handle": "@gtlrfmadness3944",
       "subs": 5590,
-      "totalViews": 2010761,
+      "totalViews": 2011763,
       "videos": 320,
-      "avgViews": 6284,
+      "avgViews": 6287,
       "viewsPerSub": 1.12,
-      "efficiency": 1124.2,
+      "efficiency": 1124.7,
       "growth": 0.0,
       "resolvedId": "UCZGTz-B0NLfTttRmu9VjGMQ",
       "history": [
@@ -4646,6 +4794,10 @@
         {
           "date": "2026-12-17",
           "subs": 5590
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 5590
         }
       ]
     },
@@ -4653,11 +4805,11 @@
       "name": "Vasilis Argi",
       "handle": "@vasilisargi",
       "subs": 7000,
-      "totalViews": 2201821,
+      "totalViews": 2202570,
       "videos": 247,
-      "avgViews": 8914,
+      "avgViews": 8917,
       "viewsPerSub": 1.27,
-      "efficiency": 1273.4,
+      "efficiency": 1273.9,
       "growth": 0.0,
       "history": [
         {
@@ -4711,6 +4863,10 @@
         {
           "date": "2026-12-17",
           "subs": 7000
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 7000
         }
       ],
       "resolvedId": "UC1QdjRyIJwG8VEkslnHpHqQ"
@@ -4719,11 +4875,11 @@
       "name": "LureWaltz",
       "handle": "@LureWaltz",
       "subs": 2310,
-      "totalViews": 1799507,
+      "totalViews": 1800407,
       "videos": 93,
-      "avgViews": 19350,
+      "avgViews": 19359,
       "viewsPerSub": 8.38,
-      "efficiency": 8376.6,
+      "efficiency": 8380.5,
       "growth": 0.0,
       "history": [
         {
@@ -4776,6 +4932,10 @@
         },
         {
           "date": "2026-12-17",
+          "subs": 2310
+        },
+        {
+          "date": "2026-12-20",
           "subs": 2310
         }
       ],
@@ -4839,6 +4999,10 @@
         {
           "date": "2026-12-17",
           "subs": 487
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 487
         }
       ],
       "resolvedId": "UC4oa-Kr8XDgbN7w5vBqbaYA"
@@ -4846,13 +5010,13 @@
     {
       "name": "Incomigos Fishing Team",
       "handle": "@incomigos_fishing",
-      "subs": 5700,
-      "totalViews": 720138,
-      "videos": 135,
-      "avgViews": 5334,
-      "viewsPerSub": 0.94,
-      "efficiency": 935.8,
-      "growth": 0.0,
+      "subs": 5710,
+      "totalViews": 724472,
+      "videos": 136,
+      "avgViews": 5327,
+      "viewsPerSub": 0.93,
+      "efficiency": 932.9,
+      "growth": 0.18,
       "history": [
         {
           "date": "2026-09-19",
@@ -4901,6 +5065,10 @@
         {
           "date": "2026-12-17",
           "subs": 5700
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 5710
         }
       ],
       "resolvedId": "UCW0Zk0QwnQoYTTJ1X9oO_5w"
@@ -4909,11 +5077,11 @@
       "name": "Valandis Fishing",
       "handle": "@ValandisFishing",
       "subs": 4270,
-      "totalViews": 374102,
+      "totalViews": 374735,
       "videos": 110,
-      "avgViews": 3401,
+      "avgViews": 3407,
       "viewsPerSub": 0.8,
-      "efficiency": 796.5,
+      "efficiency": 797.9,
       "growth": 0.0,
       "history": [
         {
@@ -4959,6 +5127,10 @@
         {
           "date": "2026-12-17",
           "subs": 4270
+        },
+        {
+          "date": "2026-12-20",
+          "subs": 4270
         }
       ],
       "resolvedId": "UCEhf_hSONc62cee2ucVk5SA"
@@ -4967,11 +5139,11 @@
       "name": "Apostolos Drakopoulos",
       "handle": "@funky_fish",
       "subs": 15000,
-      "totalViews": 4715339,
-      "videos": 300,
-      "avgViews": 15718,
-      "viewsPerSub": 1.05,
-      "efficiency": 1047.9,
+      "totalViews": 4715786,
+      "videos": 301,
+      "avgViews": 15667,
+      "viewsPerSub": 1.04,
+      "efficiency": 1044.5,
       "growth": 0.0,
       "history": [
         {
@@ -5012,6 +5184,10 @@
         },
         {
           "date": "2026-12-17",
+          "subs": 15000
+        },
+        {
+          "date": "2026-12-20",
           "subs": 15000
         }
       ],

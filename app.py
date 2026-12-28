@@ -1721,7 +1721,7 @@ with tabs[8]:
 
                 if oauth_client_cfg:
                     try:
-                        chars = string.ascii_letters + string.digits + "-._~"
+                        chars = string.ascii_letters + string.digits
                         verifier = "".join(secrets.choice(chars) for _ in range(64))
                         flow = Flow.from_client_config(
                             oauth_client_cfg,
@@ -1736,7 +1736,7 @@ with tabs[8]:
                             prompt="consent",
                             state=verifier
                         )
-                        st.markdown(f'<a href="{auth_url}" target="_self"><button style="width:100%; padding:10px; background:#2563eb; color:#fff; border-radius:8px; border:none; font-weight:800; cursor:pointer;">🔗 Εξουσιοδότηση Καναλιού στο Google ↗</button></a>', unsafe_allow_html=True)
+                        st.link_button("🔗 Εξουσιοδότηση Καναλιού στο Google ↗", auth_url, use_container_width=True)
                         st.caption(f"Redirect URI στο Google Console: `{APP_REDIRECT_URI}`")
                     except Exception as e:
                         st.error(f"Σφάλμα δημιουργίας OAuth συνδέσμου: {e}")

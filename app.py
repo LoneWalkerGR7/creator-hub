@@ -1627,7 +1627,7 @@ with st.sidebar:
     if GITHUB_TOKEN and GITHUB_REPO:
         st.success("🟢 **Cloud Sync: Ενεργό**\n\nΌλα αποθηκεύονται & επαναφέρονται αυτόματα από το GitHub!")
     else:
-        if "gh_sync_msg" in st.session_state:
+if "gh_sync_msg" in st.session_state:
         st_type, st_msg = st.session_state["gh_sync_msg"]
         if st_type == "ok":
             st.info(f"☁️ {st_msg}")

@@ -674,9 +674,13 @@ def _parse_csv_float(val):
         return None
 
 def _parse_csv_int(val):
+    if isinstance(val, (int, float)) and not pd.isna(val):
+        return int(round(float(val)))
     s = _clean_num_str(val)
     if not s:
         return None
+    if re.match(r'^\d+\.\d{1,2}$', s):
+        return int(round(float(s)))
     s = s.replace(",", "").replace(".", "")
     try:
         return int(float(s))
@@ -724,7 +728,7 @@ def import_yt_studio_csv_or_zip(uploaded_file, db):
     if not vid_col:
         vid_col = next((c for c in cols if ("content" in c.lower() or "περιεχόμενο" in c.lower()) and "type" not in c.lower() and "τύπος" not in c.lower()), None)
     title_col = next((c for c in cols if "video title" in c.lower() or "τίτλος βίντεο" in c.lower()), None)
-    ctr_col = next((c for c in cols if "click-through rate" in c.lower() or "ποσοστό κλικ" in c.lower() or "ctr" in c.lower()), None)
+    ctr_col = next((c for c in cols if any(k in c.lower() for k in ["click-through rate", "αναλογία κλικ", "ποσοστό κλικ", "ctr"])), None)
     uniq_col = next((c for c in cols if "unique viewers" in c.lower() or "μοναδικοί θεατές" in c.lower()), None)
 
     if not ctr_col and not uniq_col:

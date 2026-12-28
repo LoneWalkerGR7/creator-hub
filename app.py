@@ -5,6 +5,8 @@ import html
 import json
 import os
 import re
+import secrets
+import string
 import urllib.parse
 
 import pandas as pd
@@ -17,6 +19,7 @@ import streamlit as st
 # ==========================================
 try:
     from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request as GoogleAuthRequest
     from google_auth_oauthlib.flow import Flow
     from googleapiclient.discovery import build
     GOOGLE_AUTH_AVAILABLE = True
@@ -33,16 +36,18 @@ except ImportError:
 # YOUTUBE DATA API KEY & GITHUB CONFIG
 # ==========================================
 ANALYTICS_SCOPES = ['https://www.googleapis.com/auth/yt-analytics.readonly']
-APP_REDIRECT_URI = "https://video-creator-tube.streamlit.app/"
+DEFAULT_REDIRECT_URI = "https://video-creator-tube.streamlit.app/"
 
 try:
     YOUTUBE_API_KEY = st.secrets.get("YOUTUBE_API_KEY", "") or "AIzaSyCf5YtVQBxrBAU1If2N2CJATtvOAjXk8PY"
     GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
     GITHUB_REPO = st.secrets.get("GITHUB_REPO", "")
+    APP_REDIRECT_URI = st.secrets.get("APP_REDIRECT_URI", DEFAULT_REDIRECT_URI)
 except Exception:
     YOUTUBE_API_KEY = "AIzaSyCf5YtVQBxrBAU1If2N2CJATtvOAjXk8PY"
     GITHUB_TOKEN = ""
     GITHUB_REPO = ""
+    APP_REDIRECT_URI = DEFAULT_REDIRECT_URI
 
 # ==========================================
 # ΡΥΘΜΙΣΕΙΣ ΣΕΛΙΔΑΣ
@@ -186,6 +191,17 @@ def parse_iso8601_duration(dur_str):
     is_short = 0 < total_sec <= 60
     return formatted, total_sec, is_short
 
+def format_seconds_avd(sec):
+    try:
+        sec = int(round(float(sec)))
+        if sec <= 0:
+            return "—"
+        m, s = divmod(sec, 60)
+        h, m = divmod(m, 60)
+        return f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+    except Exception:
+        return "—"
+
 def time_ago_gr(iso_str):
     if not iso_str:
         return "—"
@@ -269,6 +285,11 @@ def get_uploads_playlist_id(api_key, channel_obj):
     cid = channel_obj.get("resolvedId") or resolve_handle(api_key, channel_obj.get("handle", ""))
     if cid:
         channel_obj["resolvedId"] = cid
+        # 1 unit κλήση στο channels.list για επίσημο relatedPlaylists.uploads
+        stats = fetch_channel_stats(api_key, [cid])
+        if cid in stats and stats[cid].get("uploadsPlaylistId"):
+            channel_obj.update(stats[cid])
+            return stats[cid]["uploadsPlaylistId"]
         if cid.startswith("UC"):
             pl_id = "UU" + cid[2:]
             channel_obj["uploadsPlaylistId"] = pl_id
@@ -379,15 +400,12 @@ def scan_competitors_uploads(api_key, channels_list, max_results=5):
             v.update(extra)
             v_dt = parse_yt_date(v["publishedAt"])
 
-            # Υπολογισμός Views / ώρα
             hours_alive = max(1.0, (now_utc - v_dt).total_seconds() / 3600.0)
             v["viewsPerHour"] = round(v.get("views", 0) / hours_alive, 1)
 
-            # Σύγκριση με το τελευταίο αποθηκευμένο video_id / publishedAt
             if last_dt and last_vid:
                 is_new = (v_dt > last_dt) and (v["videoId"] != last_vid)
             else:
-                # Στην 1η σάρωση χωρίς ιστορικό: ό,τι ανέβηκε τις τελευταίες 72 ώρες
                 is_new = (now_utc - v_dt).total_seconds() <= 72 * 3600
 
             v["is_new"] = is_new
@@ -409,6 +427,213 @@ def mark_all_videos_as_seen(channels_list):
             c["last_seen_published_at"] = newest.get("publishedAt", "")
             for v in vids:
                 v["is_new"] = False
+
+# ==========================================
+# ΣΥΓΧΡΟΝΙΣΜΟΣ ΟΛΩΝ ΤΩΝ ΒΙΝΤΕΟ ΜΟΥ (3-STEP DATA API + OAUTH ANALYTICS)
+# ==========================================
+def fetch_all_my_videos_3step(api_key, my_channel_obj):
+    """
+    1. channels.list -> relatedPlaylists.uploads (1 unit)
+    2. playlistItems.list με pagination (pageToken, maxResults=50) -> όλα τα videoId (1 unit/50)
+    3. videos.list σε παρτίδες των 50 (part=snippet,statistics,contentDetails) -> stats & metadata (1 unit/50)
+    """
+    pl_id = get_uploads_playlist_id(api_key, my_channel_obj)
+    if not pl_id:
+        raise Exception("Δεν βρέθηκε το Uploads Playlist ID για το κανάλι σου.")
+
+    # Βήμα 2: Όλα τα videoId με pagination
+    video_ids = []
+    next_page_token = None
+    pages_called = 0
+    while True:
+        url = (
+            f"https://www.googleapis.com/youtube/v3/playlistItems"
+            f"?part=contentDetails&playlistId={pl_id}&maxResults=50&key={api_key}"
+        )
+        if next_page_token:
+            url += f"&pageToken={urllib.parse.quote(next_page_token)}"
+        res = requests.get(url, timeout=15).json()
+        if "error" in res:
+            raise Exception(res["error"].get("message", "Σφάλμα playlistItems.list"))
+        pages_called += 1
+        for item in res.get("items", []):
+            vid_id = item.get("contentDetails", {}).get("videoId")
+            if vid_id:
+                video_ids.append(vid_id)
+        next_page_token = res.get("nextPageToken")
+        if not next_page_token:
+            break
+
+    unique_ids = list(dict.fromkeys(video_ids))
+    if not unique_ids:
+        return [], pages_called
+
+    # Βήμα 3: videos.list ανά 50
+    fetched_videos = []
+    for i in range(0, len(unique_ids), 50):
+        batch = unique_ids[i:i+50]
+        url = (
+            f"https://www.googleapis.com/youtube/v3/videos"
+            f"?part=snippet,statistics,contentDetails&id={','.join(batch)}&key={api_key}"
+        )
+        res = requests.get(url, timeout=15).json()
+        if "error" in res:
+            raise Exception(res["error"].get("message", "Σφάλμα videos.list"))
+        for item in res.get("items", []):
+            snip = item.get("snippet", {})
+            stats = item.get("statistics", {})
+            cdet = item.get("contentDetails", {})
+
+            desc = snip.get("description", "")
+            desc_words = len(desc.split()) if desc else 0
+            desc_links = len(re.findall(r'https?://\S+', desc)) if desc else 0
+
+            dur_fmt, dur_sec, is_short = parse_iso8601_duration(cdet.get("duration", ""))
+            typ_label = "Shorts (9:16)" if is_short else "Long-form (16:9)"
+
+            fetched_videos.append({
+                "videoId": item["id"],
+                "title": snip.get("title", "—"),
+                "upload_date": snip.get("publishedAt", "")[:10],
+                "type": typ_label,
+                "views": int(stats.get("viewCount", 0)),
+                "likes": int(stats.get("likeCount", 0)),
+                "comments": int(stats.get("commentCount", 0)),
+                "desc_links": desc_links,
+                "desc_words": desc_words,
+                "duration": dur_fmt
+            })
+
+    return fetched_videos, pages_called
+
+def get_oauth_client_config(db):
+    # Προτεραιότητα στα st.secrets, αλλιώς από το ανεβασμένο JSON στη βάση
+    try:
+        sec_val = st.secrets.get("GOOGLE_CLIENT_SECRET", None)
+        if sec_val:
+            if isinstance(sec_val, str):
+                return json.loads(sec_val)
+            return dict(sec_val)
+    except Exception:
+        pass
+    return db.get("client_secret_dict")
+
+def build_oauth_credentials(client_config, refresh_token):
+    if not GOOGLE_AUTH_AVAILABLE or not client_config or not refresh_token:
+        return None
+    block = client_config.get("web") or client_config.get("installed")
+    if not block:
+        return None
+    creds = Credentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri=block.get("token_uri", "https://oauth2.googleapis.com/token"),
+        client_id=block["client_id"],
+        client_secret=block["client_secret"],
+        scopes=ANALYTICS_SCOPES,
+    )
+    creds.refresh(GoogleAuthRequest())
+    return creds
+
+def fetch_youtube_analytics_for_videos(creds, video_ids):
+    """
+    Τραβάει engagedViews, estimatedMinutesWatched, averageViewDuration,
+    averageViewPercentage, subscribersGained από YouTube Analytics API (ανά 100 βίντεο).
+    """
+    if not creds or not video_ids:
+        return {}
+    yt_analytics = build("youtubeAnalytics", "v2", credentials=creds)
+    today_str = datetime.date.today().isoformat()
+    out = {}
+
+    for i in range(0, len(video_ids), 100):
+        batch = video_ids[i:i+100]
+        resp = yt_analytics.reports().query(
+            ids="channel==MINE",
+            startDate="2015-01-01",
+            endDate=today_str,
+            dimensions="video",
+            filters=f"video=={','.join(batch)}",
+            metrics="views,engagedViews,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained",
+            maxResults=200
+        ).execute()
+
+        headers = [h["name"] for h in resp.get("columnHeaders", [])]
+        for row in resp.get("rows", []):
+            row_dict = dict(zip(headers, row))
+            vid = row_dict.get("video")
+            if not vid:
+                continue
+            mins = float(row_dict.get("estimatedMinutesWatched", 0) or 0)
+            avd_sec = float(row_dict.get("averageViewDuration", 0) or 0)
+            ret_pct = float(row_dict.get("averageViewPercentage", 0) or 0)
+            out[vid] = {
+                "engaged_views": int(row_dict.get("engagedViews", 0) or 0),
+                "watchTime": round(mins / 60.0, 1),
+                "avd": format_seconds_avd(avd_sec),
+                "retention": round(ret_pct, 1),
+                "new_subs": int(row_dict.get("subscribersGained", 0) or 0),
+            }
+    return out
+
+def merge_synced_videos_into_analytics(db, data_api_videos, analytics_map=None):
+    """Έξυπνη συγχώνευση χωρίς να χάνονται χειροκίνητα πεδία (CTR, unique_viewers, sources)."""
+    existing = db.get("analytics", [])
+    by_vid = {a.get("videoId"): a for a in existing if a.get("videoId")}
+    by_title = {a.get("title"): a for a in existing if a.get("title")}
+
+    added = 0
+    updated = 0
+    now_iso = datetime.date.today().isoformat()
+
+    for v in data_api_videos:
+        vid = v["videoId"]
+        target = by_vid.get(vid) or by_title.get(v["title"])
+        an_extra = (analytics_map or {}).get(vid, {})
+
+        if target:
+            target["videoId"] = vid
+            target["title"] = v["title"]
+            target["type"] = v["type"]
+            target["upload_date"] = v["upload_date"]
+            target["views"] = v["views"]
+            target["likes"] = v["likes"]
+            target["comments"] = v["comments"]
+            target["desc_links"] = v["desc_links"]
+            target["desc_words"] = v["desc_words"]
+            target["duration"] = v.get("duration", "—")
+            if an_extra:
+                target.update(an_extra)
+            updated += 1
+        else:
+            new_row = {
+                "id": vid,
+                "videoId": vid,
+                "title": v["title"],
+                "type": v["type"],
+                "upload_date": v["upload_date"],
+                "views": v["views"],
+                "engaged_views": an_extra.get("engaged_views", 0),
+                "unique_viewers": 0,
+                "ctr": 0.0,
+                "retention": an_extra.get("retention", 0.0),
+                "avd": an_extra.get("avd", "—"),
+                "new_subs": an_extra.get("new_subs", 0),
+                "likes": v["likes"],
+                "comments": v["comments"],
+                "desc_links": v["desc_links"],
+                "desc_words": v["desc_words"],
+                "watchTime": an_extra.get("watchTime", 0.0),
+                "duration": v.get("duration", "—"),
+                "sources": "—",
+                "date": now_iso
+            }
+            existing.append(new_row)
+            by_vid[vid] = new_row
+            added += 1
+
+    db["analytics"] = existing
+    return added, updated
 
 def extract_video_id(url_or_id):
     if not url_or_id:
@@ -550,6 +775,9 @@ def ensure_schema(data):
             for sk, sv in blank_stats().items():
                 if sk not in c:
                     c[sk] = sv
+    for a in data.get("analytics", []):
+        if "engaged_views" not in a:
+            a["engaged_views"] = 0
     return data
 
 def load_data():
@@ -847,6 +1075,34 @@ if not check_password():
     st.stop()
 
 # ==========================================
+# GOOGLE OAUTH CALLBACK HANDLER (ΓΙΑ YOUTUBE ANALYTICS / ENGAGED VIEWS)
+# ==========================================
+if GOOGLE_AUTH_AVAILABLE and "code" in st.query_params:
+    client_cfg = get_oauth_client_config(st.session_state.db)
+    if client_cfg:
+        try:
+            oauth_code = st.query_params.get("code")
+            oauth_state = st.query_params.get("state")
+            flow = Flow.from_client_config(
+                client_cfg,
+                scopes=ANALYTICS_SCOPES,
+                redirect_uri=APP_REDIRECT_URI,
+                autogenerate_code_verifier=False
+            )
+            if oauth_state:
+                flow.code_verifier = oauth_state
+            flow.fetch_token(code=oauth_code)
+            if flow.credentials and flow.credentials.refresh_token:
+                st.session_state.db["google_refresh_token"] = flow.credentials.refresh_token
+                save_data(st.session_state.db)
+                st.toast("✅ Το YouTube Analytics συνδέθηκε επιτυχώς!")
+            st.query_params.clear()
+            st.rerun()
+        except Exception as e:
+            st.error(f"❌ Σφάλμα σύνδεσης Google OAuth: {e}")
+            st.query_params.clear()
+
+# ==========================================
 # SIDEBAR
 # ==========================================
 with st.sidebar:
@@ -918,7 +1174,7 @@ tabs = st.tabs([
 ])
 
 # ------------------------------------------
-# 1. DASHBOARD (ΜΟΝΟ ΕΛΛΗΝΙΚΑ ΚΑΝΑΛΙΑ + ΝΕΑ ΒΙΝΤΕΟ)
+# 1. DASHBOARD
 # ------------------------------------------
 with tabs[0]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🏠 Επισκόπηση Καναλιού & Ελληνικού Ανταγωνισμού</h3>", unsafe_allow_html=True)
@@ -997,7 +1253,6 @@ with tabs[0]:
         else:
             st.info("Κάντε **Sync API** στην καρτέλα 🇬🇷 Έλληνες Competitors για να εμφανιστεί το benchmark.")
 
-    # Τελευταία Νέα Βίντεο Ανταγωνιστών στο Dashboard
     dash_vids = []
     for c in comps_gr:
         for v in c.get("latest_videos", []):
@@ -1019,7 +1274,7 @@ with tabs[0]:
             )
 
 # ------------------------------------------
-# 2-5. STRATEGY TABS (INLINE EDIT & DELETE)
+# 2-5. STRATEGY TABS
 # ------------------------------------------
 strat_map = [("yt", tabs[1], "🎬 YouTube Long-Form"), ("shorts", tabs[2], "📱 YouTube Shorts"), ("meta", tabs[3], "📸 FB & IG Reels"), ("tiktok", tabs[4], "🎵 TikTok")]
 for key, t_view, t_title in strat_map:
@@ -1057,7 +1312,7 @@ for key, t_view, t_title in strat_map:
                     st.rerun()
 
 # ------------------------------------------
-# 6. SCHEDULE (DARK HTML TABLE)
+# 6. SCHEDULE
 # ------------------------------------------
 with tabs[5]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>📅 Πρόγραμμα Δημοσιεύσεων</h3>", unsafe_allow_html=True)
@@ -1410,11 +1665,87 @@ with tabs[7]:
     st.markdown(table_intl_html, unsafe_allow_html=True)
 
 # ------------------------------------------
-# 9. ANALYTICS & VIDEO HISTORY
+# 9. ANALYTICS & VIDEO HISTORY (AUTO SYNC 3-STEP + OAUTH ENGAGED VIEWS)
 # ------------------------------------------
 with tabs[8]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>📈 Analytics & Video History</h3>", unsafe_allow_html=True)
     analytics_list = st.session_state.db.get("analytics", [])
+    my_ch_obj = st.session_state.db.get("my_channel", {})
+    oauth_refresh = st.session_state.db.get("google_refresh_token")
+    oauth_client_cfg = get_oauth_client_config(st.session_state.db)
+
+    # --- ΜΠΑΡΑ ΑΥΤΟΜΑΤΟΥ ΣΥΓΧΡΟΝΙΣΜΟΥ ---
+    col_sync_main, col_sync_oauth = st.columns([1.8, 2.2])
+    with col_sync_main:
+        if st.button("🔄 Sync Όλων των Βίντεο & Stats (Auto)", key="btn_sync_all_my_vids", use_container_width=True):
+            try:
+                with st.spinner("⏳ Βήμα 1-3: Ανάκτηση όλων των βίντεο από το YouTube..."):
+                    fetched_vids, pages_n = fetch_all_my_videos_3step(YOUTUBE_API_KEY, my_ch_obj)
+
+                analytics_map = {}
+                if oauth_refresh and oauth_client_cfg and GOOGLE_AUTH_AVAILABLE:
+                    with st.spinner("📊 Βήμα 4: Ανάκτηση Engaged Views, Watch Time, Retention & AVD (OAuth)..."):
+                        try:
+                            creds = build_oauth_credentials(oauth_client_cfg, oauth_refresh)
+                            if creds:
+                                all_ids = [v["videoId"] for v in fetched_vids]
+                                analytics_map = fetch_youtube_analytics_for_videos(creds, all_ids)
+                        except Exception as oe:
+                            st.warning(f"⚠️ Το Data API ολοκληρώθηκε, αλλά το OAuth Analytics έδωσε σφάλμα: {oe}")
+
+                added_n, updated_n = merge_synced_videos_into_analytics(st.session_state.db, fetched_vids, analytics_map)
+                save_data(st.session_state.db)
+                extra_msg = f" + Engaged Views για {len(analytics_map)} βίντεο!" if analytics_map else " (συνδέστε OAuth δίπλα για Engaged Views & Retention)."
+                st.success(f"✅ Συγχρονίστηκαν {len(fetched_vids)} βίντεο ({added_n} νέα, {updated_n} ενημερώθηκαν) σε {pages_n} σελίδες!{extra_msg}")
+                st.rerun()
+            except Exception as e:
+                st.error(f"❌ Σφάλμα συγχρονισμού: {e}")
+
+    with col_sync_oauth:
+        oauth_status_lbl = "🟢 OAuth Συνδεδεμένο (Engaged Views Ενεργά)" if (oauth_refresh and oauth_client_cfg) else "🔐 Σύνδεση YouTube Analytics OAuth (για Engaged Views)"
+        with st.expander(oauth_status_lbl):
+            if not GOOGLE_AUTH_AVAILABLE:
+                st.warning("Προσθέστε `google-auth-oauthlib` και `google-api-python-client` στο `requirements.txt`.")
+            else:
+                st.caption("Τα **Engaged Views**, Watch Time, Retention (%) & AVD παρέχονται δωρεάν από το YouTube Analytics API μόνο με OAuth σύνδεση στο κανάλι σου.")
+                up_secret = st.file_uploader("Ανέβασε το `client_secret.json` (από Google Cloud Console -> Web app):", type=["json"], key="oauth_secret_uploader")
+                if up_secret is not None:
+                    try:
+                        parsed_sec = json.load(up_secret)
+                        st.session_state.db["client_secret_dict"] = parsed_sec
+                        save_data(st.session_state.db)
+                        oauth_client_cfg = parsed_sec
+                        st.success("✅ Το client_secret αποθηκεύτηκε!")
+                    except Exception as e:
+                        st.error(f"Μη έγκυρο JSON: {e}")
+
+                if oauth_client_cfg:
+                    try:
+                        chars = string.ascii_letters + string.digits + "-._~"
+                        verifier = "".join(secrets.choice(chars) for _ in range(64))
+                        flow = Flow.from_client_config(
+                            oauth_client_cfg,
+                            scopes=ANALYTICS_SCOPES,
+                            redirect_uri=APP_REDIRECT_URI,
+                            autogenerate_code_verifier=False
+                        )
+                        flow.code_verifier = verifier
+                        auth_url, _ = flow.authorization_url(
+                            access_type="offline",
+                            include_granted_scopes="true",
+                            prompt="consent",
+                            state=verifier
+                        )
+                        st.markdown(f'<a href="{auth_url}" target="_self"><button style="width:100%; padding:10px; background:#2563eb; color:#fff; border-radius:8px; border:none; font-weight:800; cursor:pointer;">🔗 Εξουσιοδότηση Καναλιού στο Google ↗</button></a>', unsafe_allow_html=True)
+                        st.caption(f"Redirect URI στο Google Console: `{APP_REDIRECT_URI}`")
+                    except Exception as e:
+                        st.error(f"Σφάλμα δημιουργίας OAuth συνδέσμου: {e}")
+
+                if oauth_refresh:
+                    if st.button("🔌 Αποσύνδεση OAuth", key="btn_disconnect_oauth"):
+                        st.session_state.db["google_refresh_token"] = None
+                        save_data(st.session_state.db)
+                        st.rerun()
 
     col_a_add, col_a_edit, col_a_del = st.columns(3)
     with col_a_add:
@@ -1426,6 +1757,7 @@ with tabs[8]:
                     typ = st.selectbox("Τύπος Βίντεο", ["Long-form (16:9)", "Shorts (9:16)"])
                     u_date = st.date_input("📅 Ημερομηνία Δημοσίευσης", datetime.date.today(), key="an_u_date")
                     views = st.number_input("👁️ Προβολές (Views)", min_value=0, step=100)
+                    engaged_v = st.number_input("🎯 Engaged Views", min_value=0, step=100)
                     unique_viewers = st.number_input("👥 Μοναδικοί Θεατές", min_value=0, step=50)
 
                 with a_c2:
@@ -1468,7 +1800,8 @@ with tabs[8]:
                         sources_str = ", ".join(sources_list) if sources_list else "—"
                         st.session_state.db.setdefault("analytics", []).append({
                             "id": str(datetime.datetime.now().timestamp()), "title": t, "type": typ,
-                            "upload_date": str(u_date), "views": int(views), "unique_viewers": int(unique_viewers),
+                            "upload_date": str(u_date), "views": int(views), "engaged_views": int(engaged_v),
+                            "unique_viewers": int(unique_viewers),
                             "ctr": float(ctr), "retention": float(ret), "avd": avd or "—", "new_subs": int(new_subs),
                             "likes": int(likes), "comments": int(comments), "desc_links": int(d_links),
                             "desc_words": int(d_words), "watchTime": float(wt), "sources": sources_str,
@@ -1488,6 +1821,7 @@ with tabs[8]:
                     with st.form("edit_an_form"):
                         e_title = st.text_input("Τίτλος", value=target_an.get("title", ""))
                         e_views = st.number_input("Προβολές", value=int(target_an.get("views", 0)), step=100)
+                        e_eng = st.number_input("Engaged Views", value=int(target_an.get("engaged_views", 0)), step=100)
                         e_ctr = st.number_input("CTR (%)", value=float(target_an.get("ctr", 0.0)), step=0.1)
                         e_ret = st.number_input("Retention (%)", value=float(target_an.get("retention", 0.0)), step=0.1)
                         e_avd = st.text_input("AVD", value=str(target_an.get("avd", "")))
@@ -1500,6 +1834,7 @@ with tabs[8]:
                         if st.form_submit_button("💾 Αποθήκευση Αλλαγών"):
                             target_an["title"] = e_title
                             target_an["views"] = int(e_views)
+                            target_an["engaged_views"] = int(e_eng)
                             target_an["ctr"] = float(e_ctr)
                             target_an["retention"] = float(e_ret)
                             target_an["avd"] = e_avd
@@ -1528,7 +1863,7 @@ with tabs[8]:
     with col_fil:
         filter_type = st.selectbox("🎬 Φίλτρο Τύπου:", ["Όλα τα Βίντεο", "Long-form (16:9)", "Shorts (9:16)"], key="an_filter_type")
     with col_asort1:
-        sort_by_an = st.selectbox("📊 Ταξινόμηση κατά:", ["Προβολές (Views)", "Watch Time", "Likes", "Σχόλια", "CTR (%)", "Retention (%)", "New Subs", "Μοναδικοί Θεατές", "Ημερομηνία Δημοσίευσης", "Τίτλος (Α-Ω)"], key="sort_by_an")
+        sort_by_an = st.selectbox("📊 Ταξινόμηση κατά:", ["Ημερομηνία Δημοσίευσης", "Προβολές (Views)", "Engaged Views", "Watch Time", "Likes", "Σχόλια", "CTR (%)", "Retention (%)", "New Subs", "Μοναδικοί Θεατές", "Τίτλος (Α-Ω)"], key="sort_by_an")
     with col_asort2:
         sort_dir_an = st.radio("Σειρά:", ["Φθίνουσα ⬇️", "Αύξουσα ⬆️"], horizontal=True, key="sort_dir_an")
 
@@ -1540,6 +1875,7 @@ with tabs[8]:
 
     is_a_desc = "Φθίνουσα" in sort_dir_an
     if "Προβολές" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("views", 0), reverse=is_a_desc)
+    elif "Engaged" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("engaged_views", 0), reverse=is_a_desc)
     elif "Watch Time" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("watchTime", 0.0), reverse=is_a_desc)
     elif "Likes" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("likes", 0), reverse=is_a_desc)
     elif "Σχόλια" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("comments", 0), reverse=is_a_desc)
@@ -1565,12 +1901,18 @@ with tabs[8]:
             src_str = a.get("sources", "—")
             src_html = '<div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">' + "".join([f'<span class="source-badge">{html.escape(p)}</span>' for p in [s.strip() for s in src_str.split(",") if s.strip()]]) + '</div>' if src_str != "—" else '<span style="color:#94a3b8;">—</span>'
 
+            eng_val = a.get("engaged_views", 0)
+            eng_str = fmt(eng_val) if eng_val > 0 else '<span style="color:#64748b;">—</span>'
+            vid_link = f'https://www.youtube.com/watch?v={a["videoId"]}' if a.get("videoId") else ""
+            title_cell = f'<a href="{vid_link}" target="_blank" style="color:#ffffff; text-decoration:none;">{html.escape(str(a.get("title", "—")))} ↗</a>' if vid_link else html.escape(str(a.get("title", "—")))
+
             row_an = (
                 f'<tr>'
-                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:240px;">{html.escape(str(a.get("title", "—")))}</td>'
+                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:240px;">{title_cell}</td>'
                 f'<td style="text-align:center; color:#cbd5e1; font-weight:700; min-width:110px; white-space:nowrap;">{html.escape(str(a.get("upload_date", "—")))}</td>'
                 f'<td style="text-align:center; min-width:115px; white-space:nowrap;">{typ_badge}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#ffffff; min-width:95px;">{fmt(a.get("views", 0))}</td>'
+                f'<td style="text-align:right; font-weight:800; color:#38bdf8; min-width:105px;">{eng_str}</td>'
                 f'<td style="text-align:right; font-weight:700; color:#cbd5e1; min-width:95px;">{fmt(a.get("unique_viewers", 0))}</td>'
                 f'<td style="text-align:center; min-width:85px;">{ctr_badge}</td>'
                 f'<td style="text-align:center; min-width:95px;">{ret_badge}</td>'
@@ -1590,6 +1932,7 @@ with tabs[8]:
             '<div class="data-table-container"><table class="custom-table"><thead><tr>'
             '<th style="text-align:left;">ΤΙΤΛΟΣ ΒΙΝΤΕΟ</th><th style="text-align:center;">ΗΜΕΡΟΜΗΝΙΑ</th>'
             '<th style="text-align:center;">ΤΥΠΟΣ</th><th style="text-align:right;">ΠΡΟΒΟΛΕΣ</th>'
+            '<th style="text-align:right;">ENGAGED VIEWS</th>'
             '<th style="text-align:right;">ΜΟΝ. ΘΕΑΤΕΣ</th><th style="text-align:center;">CTR (%)</th>'
             '<th style="text-align:center;">RETENTION (%)</th><th style="text-align:center;">ΜΕΣΗ ΔΙΑΡΚΕΙΑ (AVD)</th>'
             '<th style="text-align:center;">NEW SUBS</th><th style="text-align:right;">LIKES</th>'
@@ -1599,7 +1942,7 @@ with tabs[8]:
         )
         st.markdown(table_an_html, unsafe_allow_html=True)
     else:
-        st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν βρέθηκαν στατιστικά βίντεο για το επιλεγμένο φίλτρο. Προσθέστε ένα παραπάνω!</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν βρέθηκαν στατιστικά βίντεο. Πάτησε <b>🔄 Sync Όλων των Βίντεο & Stats (Auto)</b> παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
 # 10. KEYWORDS & TAG SCORE INTELLIGENCE
@@ -1753,7 +2096,7 @@ with tabs[9]:
         st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν έχετε καταχωρήσει Tags / Keywords ακόμα. Προσθέστε ένα παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
-# 11. IDEAS (DARK TABLE, EDIT & DELETE)
+# 11. IDEAS
 # ------------------------------------------
 with tabs[10]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>💡 Ιδέες για Βίντεο</h3>", unsafe_allow_html=True)
@@ -1830,7 +2173,7 @@ with tabs[10]:
         st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν έχετε καταχωρήσει ιδέες ακόμα. Προσθέστε μία παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
-# 12. GOALS (DARK TABLE & VISUAL CARDS)
+# 12. GOALS
 # ------------------------------------------
 with tabs[11]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🎯 Μηνιαίοι Στόχοι & Παρακολούθηση</h3>", unsafe_allow_html=True)
@@ -2040,7 +2383,7 @@ with tabs[14]:
                     st.code(ai_prompt, language="text")
 
 # ------------------------------------------
-# 16. COMPETITOR NEW UPLOADS MONITOR (UU... / playlistItems.list)
+# 16. COMPETITOR NEW UPLOADS MONITOR
 # ------------------------------------------
 with tabs[15]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🚨 Παρακολούθηση Νέων Βίντεο Ανταγωνιστών</h3>", unsafe_allow_html=True)
@@ -2079,7 +2422,6 @@ with tabs[15]:
             st.success("✅ Όλα τα βίντεο σημειώθηκαν ως αναγνωσμένα!")
             st.rerun()
 
-    # Συγκέντρωση όλων των αποθηκευμένων uploads
     all_feed = []
     for c in comps_gr:
         for v in c.get("latest_videos", []):

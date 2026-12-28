@@ -1217,32 +1217,46 @@ def load_from_github():
 
 def save_to_github(content_dict):
     if not GITHUB_TOKEN or not GITHUB_REPO:
+        st.session_state["gh_sync_msg"] = ("warn", "Δεν έχει ρυθμιστεί GITHUB_TOKEN / GITHUB_REPO.")
         return False
-    try:
-        url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DATA_FILE}"
-        headers = {
-            "Authorization": f"token {GITHUB_TOKEN}",
-            "Accept": "application/vnd.github.v3+json"
-        }
-        sha = None
-        r_get = requests.get(url, headers=headers, timeout=10)
-        if r_get.status_code == 200:
-            sha = r_get.json().get("sha")
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DATA_FILE}"
+    headers = {
+        "Authorization": f"token {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    json_bytes = json.dumps(content_dict, ensure_ascii=False, indent=2).encode('utf-8')
+    content_b64 = base64.b64encode(json_bytes).decode('utf-8')
 
-        json_bytes = json.dumps(content_dict, ensure_ascii=False, indent=2).encode('utf-8')
-        content_b64 = base64.b64encode(json_bytes).decode('utf-8')
+    for attempt in range(2):
+        try:
+            sha = None
+            r_get = requests.get(url, headers=headers, timeout=15)
+            if r_get.status_code == 200:
+                sha = r_get.json().get("sha")
+            elif r_get.status_code != 404:
+                st.session_state["gh_sync_msg"] = ("err", f"GET HTTP {r_get.status_code}: {r_get.text[:150]}")
+                return False
 
-        payload = {
-            "message": "Auto-update Creator Hub Data [Cloud Persistence]",
-            "content": content_b64
-        }
-        if sha:
-            payload["sha"] = sha
+            payload = {
+                "message": "Auto-update Creator Hub Data [Cloud Persistence]",
+                "content": content_b64
+            }
+            if sha:
+                payload["sha"] = sha
 
-        r_put = requests.put(url, headers=headers, json=payload, timeout=15)
-        return r_put.status_code in [200, 201]
-    except Exception:
-        return False
+            r_put = requests.put(url, headers=headers, json=payload, timeout=30)
+            if r_put.status_code in [200, 201]:
+                now_t = datetime.datetime.now().strftime("%H:%M:%S")
+                st.session_state["gh_sync_msg"] = ("ok", f"Αποθηκεύτηκε στο GitHub ({now_t})")
+                return True
+            if r_put.status_code == 409 and attempt == 0:
+                continue
+            st.session_state["gh_sync_msg"] = ("err", f"HTTP {r_put.status_code}: {r_put.text[:220]}")
+            return False
+        except Exception as e:
+            st.session_state["gh_sync_msg"] = ("err", f"Σφάλμα: {e}")
+            return False
+    return False
 
 def get_default_data():
     return {
@@ -1277,16 +1291,22 @@ def ensure_schema(data):
     return data
 
 def load_data():
-    if not os.path.exists(DATA_FILE):
+    if GITHUB_TOKEN and GITHUB_REPO:
         gh_data = load_from_github()
         if gh_data:
             gh_data = ensure_schema(gh_data)
             with open(DATA_FILE, "w", encoding="utf-8") as f:
                 json.dump(gh_data, f, ensure_ascii=False, indent=2)
             return gh_data
-        data = get_default_data()
-        save_data(data)
-        return data
+    if os.path.exists(DATA_FILE):
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                return ensure_schema(json.load(f))
+        except Exception:
+            pass
+    data = get_default_data()
+    save_data(data)
+    return data
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -1607,7 +1627,12 @@ with st.sidebar:
     if GITHUB_TOKEN and GITHUB_REPO:
         st.success("🟢 **Cloud Sync: Ενεργό**\n\nΌλα αποθηκεύονται & επαναφέρονται αυτόματα από το GitHub!")
     else:
-        st.warning("⚠️ **Cloud Sync: Ανενεργό**\n\nΒάλτε το `GITHUB_TOKEN` & `GITHUB_REPO` στα Secrets για αυτόματο Auto-Save.")
+        if "gh_sync_msg" in st.session_state:
+        st_type, st_msg = st.session_state["gh_sync_msg"]
+        if st_type == "ok":
+            st.info(f"☁️ {st_msg}")
+        elif st_type == "err":
+            st.error(f"❌ GitHub Save Απέτυχε: {st_msg}")
 
     try:
         has_yt_secret = bool(st.secrets.get("YOUTUBE_API_KEY", ""))

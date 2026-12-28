@@ -1,11 +1,14 @@
+python
+import base64
 import datetime
 import hashlib
+import html
 import json
 import os
-import base64
+import re
 import urllib.parse
+
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
@@ -30,14 +33,15 @@ except ImportError:
 # ==========================================
 # YOUTUBE DATA API KEY & GITHUB CONFIG
 # ==========================================
-YOUTUBE_API_KEY = "AIzaSyCf5YtVQBxrBAU1If2N2CJATtvOAjXk8PY"
 ANALYTICS_SCOPES = ['https://www.googleapis.com/auth/yt-analytics.readonly']
 APP_REDIRECT_URI = "https://video-creator-tube.streamlit.app/"
 
 try:
+    YOUTUBE_API_KEY = st.secrets.get("YOUTUBE_API_KEY", "") or "AIzaSyCf5YtVQBxrBAU1If2N2CJATtvOAjXk8PY"
     GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
     GITHUB_REPO = st.secrets.get("GITHUB_REPO", "")
 except Exception:
+    YOUTUBE_API_KEY = "AIzaSyCf5YtVQBxrBAU1If2N2CJATtvOAjXk8PY"
     GITHUB_TOKEN = ""
     GITHUB_REPO = ""
 
@@ -93,10 +97,23 @@ SEED_COMPETITORS_INTL = [
 ]
 
 # ==========================================
-# ΒΟΗΘΗΤΙΚΕΣ ΣΥΝΑΡΤΗΣΕΙΣ & PERSISTENCE
+# ΒΟΗΘΗΤΙΚΕΣ ΣΥΝΑΡΤΗΣΕΙΣ & YOUTUBE API
 # ==========================================
 def blank_stats():
-    return {"subs": 0, "totalViews": 0, "videos": 0, "avgViews": 0, "viewsPerSub": 0.0, "efficiency": 0.0, "growth": 0.0, "history": []}
+    return {
+        "subs": 0,
+        "totalViews": 0,
+        "videos": 0,
+        "avgViews": 0,
+        "viewsPerSub": 0.0,
+        "efficiency": 0.0,
+        "growth": 0.0,
+        "history": [],
+        "uploadsPlaylistId": "",
+        "last_seen_video_id": "",
+        "last_seen_published_at": "",
+        "latest_videos": []
+    }
 
 def fmt(n):
     return "—" if (n is None or n == "") else f"{n:,}".replace(",", ".")
@@ -115,7 +132,8 @@ def rank_badge(rank, is_my=True):
     if not rank or str(rank).strip() in ["", "0", "—", "-", "None"]:
         return '<span style="color:#94a3b8;">—</span>'
     r_str = str(rank).strip()
-    if not r_str.startswith("#"): r_str = f"#{r_str}"
+    if not r_str.startswith("#"):
+        r_str = f"#{r_str}"
     bg, color = ("rgba(16, 185, 129, 0.25)", "#10b981") if is_my else ("rgba(59, 130, 246, 0.25)", "#60a5fa")
     emoji = "🟢" if is_my else "🔵"
     return f'<span style="background:{bg}; color:{color}; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid {color}50;">{emoji} {r_str}</span>'
@@ -124,7 +142,8 @@ def google_rank_badge(rank):
     if not rank or str(rank).strip() in ["", "0", "—", "-", "None"]:
         return '<span style="color:#94a3b8;">—</span>'
     r_str = str(rank).strip()
-    if not r_str.startswith("#"): r_str = f"#{r_str}"
+    if not r_str.startswith("#"):
+        r_str = f"#{r_str}"
     return f'<span style="background:rgba(249, 115, 22, 0.25); color:#fb923c; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid rgba(249, 115, 22, 0.5);">🟠 {r_str}</span>'
 
 def sort_channels(channels, sort_by, sort_dir):
@@ -142,9 +161,58 @@ def sort_channels(channels, sort_by, sort_dir):
     rev = not is_desc if sort_by == "Όνομα (Α-Ω)" else is_desc
     return sorted(channels, key=key_map.get(sort_by, lambda x: 0), reverse=rev)
 
+def parse_yt_date(iso_str):
+    if not iso_str:
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    try:
+        return datetime.datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+    except Exception:
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+
+def parse_iso8601_duration(dur_str):
+    """Επιστρέφει (formatted_str, total_seconds, is_short)."""
+    if not dur_str:
+        return "—", 0, False
+    match = re.match(r'^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$', dur_str)
+    if not match:
+        return "Live/—", 0, False
+    h = int(match.group(1) or 0)
+    m = int(match.group(2) or 0)
+    s = int(match.group(3) or 0)
+    total_sec = h * 3600 + m * 60 + s
+    if h > 0:
+        formatted = f"{h}:{m:02d}:{s:02d}"
+    else:
+        formatted = f"{m:02d}:{s:02d}"
+    is_short = 0 < total_sec <= 60
+    return formatted, total_sec, is_short
+
+def time_ago_gr(iso_str):
+    if not iso_str:
+        return "—"
+    dt = parse_yt_date(iso_str)
+    if dt.year <= 1900:
+        return "—"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    diff_sec = max(0, (now - dt).total_seconds())
+    hours = diff_sec / 3600
+    if hours < 1:
+        return f"πριν {max(1, int(diff_sec // 60))} λεπτά"
+    if hours < 24:
+        return f"πριν {int(hours)} ώρες"
+    days = int(hours // 24)
+    if days == 1:
+        return "χθες"
+    if days < 30:
+        return f"πριν {days} μέρες"
+    return iso_str[:10]
+
 def resolve_handle(api_key, handle):
-    if not handle or not api_key: return None
-    if handle.startswith("UC"): return handle
+    if not handle or not api_key:
+        return None
+    handle = handle.strip()
+    if handle.startswith("UC"):
+        return handle
     clean_handle = handle if handle.startswith("@") else f"@{handle}"
     url = f"https://www.googleapis.com/youtube/v3/channels?part=id&forHandle={urllib.parse.quote(clean_handle)}&key={api_key}"
     try:
@@ -156,31 +224,196 @@ def resolve_handle(api_key, handle):
     return None
 
 def fetch_channel_stats(api_key, channel_ids):
-    if not api_key or not channel_ids: return {}
-    url = f"https://www.googleapis.com/youtube/v3/channels?part=statistics&id={','.join(channel_ids)}&key={api_key}"
-    try:
-        res = requests.get(url, timeout=10).json()
-        out = {}
-        if "items" in res:
-            for item in res["items"]:
-                stats = item["statistics"]
+    if not api_key or not channel_ids:
+        return {}
+    out = {}
+    unique_ids = list(dict.fromkeys([cid for cid in channel_ids if cid]))
+    for i in range(0, len(unique_ids), 50):
+        batch = unique_ids[i:i+50]
+        url = (
+            f"https://www.googleapis.com/youtube/v3/channels"
+            f"?part=statistics,contentDetails&id={','.join(batch)}&key={api_key}"
+        )
+        try:
+            res = requests.get(url, timeout=10).json()
+            for item in res.get("items", []):
+                stats = item.get("statistics", {})
                 subs = int(stats.get("subscriberCount", 0))
                 views = int(stats.get("viewCount", 0))
                 videos = int(stats.get("videoCount", 0))
                 avg_views = round(views / videos) if videos > 0 else 0
                 views_per_sub = round(avg_views / subs, 2) if subs > 0 else 0
                 efficiency = round((avg_views / subs) * 1000, 1) if subs > 0 else 0
+                uploads_pl = (
+                    item.get("contentDetails", {})
+                        .get("relatedPlaylists", {})
+                        .get("uploads", "")
+                )
+                if not uploads_pl and item["id"].startswith("UC"):
+                    uploads_pl = "UU" + item["id"][2:]
                 out[item["id"]] = {
-                    "subs": subs, "totalViews": views, "videos": videos,
-                    "avgViews": avg_views, "viewsPerSub": views_per_sub, "efficiency": efficiency
+                    "subs": subs,
+                    "totalViews": views,
+                    "videos": videos,
+                    "avgViews": avg_views,
+                    "viewsPerSub": views_per_sub,
+                    "efficiency": efficiency,
+                    "uploadsPlaylistId": uploads_pl
                 }
-        return out
-    except Exception as e:
-        st.error(f"Σφάλμα API: {e}")
+        except Exception as e:
+            st.error(f"Σφάλμα API: {e}")
+    return out
+
+def get_uploads_playlist_id(api_key, channel_obj):
+    if channel_obj.get("uploadsPlaylistId"):
+        return channel_obj["uploadsPlaylistId"]
+    cid = channel_obj.get("resolvedId") or resolve_handle(api_key, channel_obj.get("handle", ""))
+    if cid:
+        channel_obj["resolvedId"] = cid
+        if cid.startswith("UC"):
+            pl_id = "UU" + cid[2:]
+            channel_obj["uploadsPlaylistId"] = pl_id
+            return pl_id
+    return None
+
+def fetch_channel_latest_videos(api_key, playlist_id, max_results=5):
+    if not api_key or not playlist_id:
+        return []
+    url = (
+        f"https://www.googleapis.com/youtube/v3/playlistItems"
+        f"?part=snippet,contentDetails&playlistId={playlist_id}"
+        f"&maxResults={max_results}&key={api_key}"
+    )
+    videos = []
+    try:
+        res = requests.get(url, timeout=10).json()
+        for item in res.get("items", []):
+            snippet = item.get("snippet", {})
+            c_details = item.get("contentDetails", {})
+            vid_id = c_details.get("videoId") or snippet.get("resourceId", {}).get("videoId")
+            if not vid_id:
+                continue
+            pub_at = c_details.get("videoPublishedAt") or snippet.get("publishedAt", "")
+            thumbs = snippet.get("thumbnails", {})
+            thumb_url = (
+                thumbs.get("medium", {}).get("url")
+                or thumbs.get("high", {}).get("url")
+                or thumbs.get("default", {}).get("url", "")
+            )
+            videos.append({
+                "videoId": vid_id,
+                "title": snippet.get("title", "Χωρίς Τίτλο"),
+                "publishedAt": pub_at,
+                "thumbnail": thumb_url,
+                "views": 0,
+                "likes": 0,
+                "comments": 0,
+                "duration": "—",
+                "durationSec": 0,
+                "isShort": False,
+                "viewsPerHour": 0.0
+            })
+    except Exception:
+        pass
+    return videos
+
+def enrich_videos_with_stats(api_key, video_ids):
+    """1 quota unit ανά 50 βίντεο για Views, Likes, Comments, Διάρκεια."""
+    if not api_key or not video_ids:
         return {}
+    stats_out = {}
+    unique_ids = list(dict.fromkeys([vid for vid in video_ids if vid]))
+    for i in range(0, len(unique_ids), 50):
+        batch = unique_ids[i:i+50]
+        url = (
+            f"https://www.googleapis.com/youtube/v3/videos"
+            f"?part=statistics,contentDetails&id={','.join(batch)}&key={api_key}"
+        )
+        try:
+            res = requests.get(url, timeout=10).json()
+            for item in res.get("items", []):
+                st_data = item.get("statistics", {})
+                raw_dur = item.get("contentDetails", {}).get("duration", "")
+                dur_fmt, dur_sec, is_short = parse_iso8601_duration(raw_dur)
+                stats_out[item["id"]] = {
+                    "views": int(st_data.get("viewCount", 0)),
+                    "likes": int(st_data.get("likeCount", 0)),
+                    "comments": int(st_data.get("commentCount", 0)),
+                    "duration": dur_fmt,
+                    "durationSec": dur_sec,
+                    "isShort": is_short
+                }
+        except Exception:
+            pass
+    return stats_out
+
+def scan_competitors_uploads(api_key, channels_list, max_results=5):
+    """Σκανάρει τα uploads playlists (UU...) και συγκρίνει με το τελευταίο αποθηκευμένο βίντεο."""
+    all_vid_ids = []
+    temp_results = {}
+
+    for c in channels_list:
+        pl_id = get_uploads_playlist_id(api_key, c)
+        if not pl_id:
+            continue
+        vids = fetch_channel_latest_videos(api_key, pl_id, max_results=max_results)
+        if vids:
+            temp_results[c["name"]] = vids
+            all_vid_ids.extend([v["videoId"] for v in vids])
+
+    stats_map = enrich_videos_with_stats(api_key, all_vid_ids)
+    new_count = 0
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+    for c in channels_list:
+        vids = temp_results.get(c["name"])
+        if not vids:
+            continue
+
+        last_vid = c.get("last_seen_video_id", "")
+        last_pub = c.get("last_seen_published_at", "")
+        last_dt = parse_yt_date(last_pub) if last_pub else None
+
+        enriched_vids = []
+        for v in vids:
+            extra = stats_map.get(v["videoId"], {})
+            v.update(extra)
+            v_dt = parse_yt_date(v["publishedAt"])
+
+            # Υπολογισμός Views / ώρα
+            hours_alive = max(1.0, (now_utc - v_dt).total_seconds() / 3600.0)
+            v["viewsPerHour"] = round(v.get("views", 0) / hours_alive, 1)
+
+            # Σύγκριση με το τελευταίο αποθηκευμένο video_id / publishedAt
+            if last_dt and last_vid:
+                is_new = (v_dt > last_dt) and (v["videoId"] != last_vid)
+            else:
+                # Στην 1η σάρωση χωρίς ιστορικό: ό,τι ανέβηκε τις τελευταίες 72 ώρες
+                is_new = (now_utc - v_dt).total_seconds() <= 72 * 3600
+
+            v["is_new"] = is_new
+            if is_new:
+                new_count += 1
+            enriched_vids.append(v)
+
+        enriched_vids.sort(key=lambda x: parse_yt_date(x.get("publishedAt", "")), reverse=True)
+        c["latest_videos"] = enriched_vids
+
+    return new_count
+
+def mark_all_videos_as_seen(channels_list):
+    for c in channels_list:
+        vids = c.get("latest_videos", [])
+        if vids:
+            newest = max(vids, key=lambda x: parse_yt_date(x.get("publishedAt", "")))
+            c["last_seen_video_id"] = newest.get("videoId", "")
+            c["last_seen_published_at"] = newest.get("publishedAt", "")
+            for v in vids:
+                v["is_new"] = False
 
 def extract_video_id(url_or_id):
-    if not url_or_id: return ""
+    if not url_or_id:
+        return ""
     url_or_id = url_or_id.strip()
     if "v=" in url_or_id:
         return url_or_id.split("v=")[1].split("&")[0].split("?")[0]
@@ -240,6 +473,28 @@ def format_transcript_text(transcript_data):
             lines.append(item)
     return " ".join(lines)
 
+# ==========================================
+# PERSISTENCE (LOCAL + GITHUB CLOUD SYNC)
+# ==========================================
+def load_from_github():
+    if not GITHUB_TOKEN or not GITHUB_REPO:
+        return None
+    try:
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DATA_FILE}"
+        headers = {
+            "Authorization": f"token {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github.v3+json"
+        }
+        r_get = requests.get(url, headers=headers, timeout=10)
+        if r_get.status_code == 200:
+            content_b64 = r_get.json().get("content", "")
+            if content_b64:
+                raw_json = base64.b64decode(content_b64).decode("utf-8")
+                return json.loads(raw_json)
+    except Exception:
+        pass
+    return None
+
 def save_to_github(content_dict):
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return False
@@ -250,21 +505,21 @@ def save_to_github(content_dict):
             "Accept": "application/vnd.github.v3+json"
         }
         sha = None
-        r_get = requests.get(url, headers=headers)
+        r_get = requests.get(url, headers=headers, timeout=10)
         if r_get.status_code == 200:
             sha = r_get.json().get("sha")
-            
+
         json_bytes = json.dumps(content_dict, ensure_ascii=False, indent=2).encode('utf-8')
         content_b64 = base64.b64encode(json_bytes).decode('utf-8')
-        
+
         payload = {
             "message": "Auto-update Creator Hub Data [Cloud Persistence]",
             "content": content_b64
         }
         if sha:
             payload["sha"] = sha
-            
-        r_put = requests.put(url, headers=headers, json=payload)
+
+        r_put = requests.put(url, headers=headers, json=payload, timeout=15)
         return r_put.status_code in [200, 201]
     except Exception:
         return False
@@ -286,22 +541,33 @@ def get_default_data():
         }
     }
 
+def ensure_schema(data):
+    defaults = get_default_data()
+    for k, v in defaults.items():
+        if k not in data:
+            data[k] = v
+    for group_key in ["competitors_gr", "competitors_intl"]:
+        for c in data.get(group_key, []):
+            for sk, sv in blank_stats().items():
+                if sk not in c:
+                    c[sk] = sv
+    return data
+
 def load_data():
     if not os.path.exists(DATA_FILE):
+        gh_data = load_from_github()
+        if gh_data:
+            gh_data = ensure_schema(gh_data)
+            with open(DATA_FILE, "w", encoding="utf-8") as f:
+                json.dump(gh_data, f, ensure_ascii=False, indent=2)
+            return gh_data
         data = get_default_data()
         save_data(data)
         return data
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            if "prompts" not in data: data["prompts"] = []
-            if "strategies" not in data: data["strategies"] = get_default_data()["strategies"]
-            if "competitors_intl" not in data: data["competitors_intl"] = [{**c, **blank_stats()} for c in SEED_COMPETITORS_INTL]
-            if "keywords" not in data: data["keywords"] = []
-            if "analytics" not in data: data["analytics"] = []
-            if "goals" not in data: data["goals"] = []
-            if "ideas" not in data: data["ideas"] = []
-            return data
+            return ensure_schema(data)
     except Exception:
         return get_default_data()
 
@@ -317,7 +583,7 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
 # ==========================================
-# ULTRA HIGH CONTRAST & BOLD CSS (15 TABS)
+# ULTRA HIGH CONTRAST & BOLD CSS (16 TABS)
 # ==========================================
 CUSTOM_CSS = """
 <style>
@@ -404,10 +670,10 @@ button[data-baseweb="tab"]:nth-of-type(12)[aria-selected="true"] { background: l
 button[data-baseweb="tab"]:nth-of-type(13)[aria-selected="true"] { background: linear-gradient(135deg, #312e81 0%, #4f46e5 100%) !important; border: 2px solid #818cf8 !important; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.6) !important; }
 button[data-baseweb="tab"]:nth-of-type(14)[aria-selected="true"] { background: linear-gradient(135deg, #831843 0%, #db2777 100%) !important; border: 2px solid #f472b6 !important; box-shadow: 0 4px 14px rgba(219, 39, 119, 0.6) !important; }
 button[data-baseweb="tab"]:nth-of-type(15)[aria-selected="true"] { background: linear-gradient(135deg, #065f46 0%, #10b981 100%) !important; border: 2px solid #6ee7b7 !important; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.6) !important; }
+button[data-baseweb="tab"]:nth-of-type(16)[aria-selected="true"] { background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 100%) !important; border: 2px solid #fca5a5 !important; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.7) !important; }
 
 button[data-baseweb="tab"][aria-selected="true"] * { color: #ffffff !important; font-weight: 800 !important; text-shadow: 0 0 10px rgba(255,255,255,0.7) !important; }
 
-/* LABELS */
 label, label p, [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] p {
     color: #38bdf8 !important;
     font-weight: 800 !important;
@@ -425,7 +691,6 @@ input, textarea, select, [data-baseweb="select"] {
     font-size: 0.95rem !important;
 }
 
-/* METRICS */
 [data-testid="stMetric"] {
     background: #151c2c !important;
     border: 1px solid rgba(56, 189, 248, 0.35) !important;
@@ -539,6 +804,18 @@ button[kind="primary"] { background-color: #dc2626 !important; border-color: #ef
     padding: 18px;
     margin-bottom: 14px;
 }
+
+.video-feed-card {
+    background: #151c2c;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+}
+.video-feed-card.is-new {
+    border: 1px solid rgba(239, 68, 68, 0.65);
+    background: linear-gradient(90deg, rgba(239, 68, 68, 0.12) 0%, #151c2c 60%);
+}
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -552,7 +829,7 @@ def check_password():
 
     st.markdown("<h2 style='text-align: center; margin-top:50px; color:#ffffff; font-weight:800;'>🔒 Video Creator Hub</h2>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; color: #38bdf8; font-weight:800;'>Βάλτε τον κωδικό πρόσβασης για να ξεκλειδώσετε το εργαλείο.</p>", unsafe_allow_html=True)
-    
+
     col1, col2, col3 = st.columns([1, 1.2, 1])
     with col2:
         pw_input = st.text_input("Κωδικός", type="password", key="login_pw")
@@ -575,15 +852,22 @@ if not check_password():
 # ==========================================
 with st.sidebar:
     st.markdown("<h2 style='color:#38bdf8; font-weight:800; text-align:center;'>🎬 Creator Hub</h2>", unsafe_allow_html=True)
-    
+
     if GITHUB_TOKEN and GITHUB_REPO:
-        st.success("🟢 **Cloud Sync: Ενεργό**\n\nΌλα αποθηκεύονται αυτόματα στο GitHub!")
+        st.success("🟢 **Cloud Sync: Ενεργό**\n\nΌλα αποθηκεύονται & επαναφέρονται αυτόματα από το GitHub!")
     else:
-        st.warning("⚠️ **Cloud Sync: Ανενεργό**\n\nΒάλτε το GitHub Token στα Secrets για αυτόματο Auto-Save.")
-        
+        st.warning("⚠️ **Cloud Sync: Ανενεργό**\n\nΒάλτε το `GITHUB_TOKEN` & `GITHUB_REPO` στα Secrets για αυτόματο Auto-Save.")
+
+    try:
+        has_yt_secret = bool(st.secrets.get("YOUTUBE_API_KEY", ""))
+    except Exception:
+        has_yt_secret = False
+    if not has_yt_secret:
+        st.info("🔐 Συμβουλή: Βάλτε το `YOUTUBE_API_KEY` στα `st.secrets` ώστε να μην εκτίθεται στον κώδικα.")
+
     st.markdown("---")
     st.markdown("<h4 style='color:#38bdf8; font-weight:800;'>💾 Backup & Επαναφορά</h4>", unsafe_allow_html=True)
-    
+
     json_str = json.dumps(st.session_state.db, ensure_ascii=False, indent=2)
     st.download_button(
         label="⬇️ Export Backup (JSON)",
@@ -592,11 +876,11 @@ with st.sidebar:
         mime="application/json",
         use_container_width=True
     )
-    
+
     uploaded_backup = st.file_uploader("⬆️ Import Backup", type=["json"])
     if uploaded_backup is not None:
         try:
-            imported_data = json.load(uploaded_backup)
+            imported_data = ensure_schema(json.load(uploaded_backup))
             st.session_state.db = imported_data
             save_data(st.session_state.db)
             st.success("✅ Το Backup ανακτήθηκε!")
@@ -613,29 +897,39 @@ with st.sidebar:
         st.rerun()
 
 # ==========================================
-# ΚΥΡΙΩΣ TABS (15 TABS)
+# ΚΥΡΙΩΣ TABS (16 TABS)
 # ==========================================
 st.markdown("<h1 style='text-align: center; color:#ffffff; font-weight:800; margin-bottom: 25px;'>🎬 Video Creator Hub & Competitor Intelligence</h1>", unsafe_allow_html=True)
+
+all_new_badge_count = sum(
+    1
+    for grp in ["competitors_gr", "competitors_intl"]
+    for c in st.session_state.db.get(grp, [])
+    for v in c.get("latest_videos", [])
+    if v.get("is_new")
+)
+new_tab_label = f"🚨 Νέα Βίντεο ({all_new_badge_count})" if all_new_badge_count > 0 else "🚨 Νέα Βίντεο"
 
 tabs = st.tabs([
     "📊 Dashboard", "🎬 YouTube Long-Form", "📱 YouTube Shorts", "📸 FB & IG Reels",
     "🎵 TikTok", "📅 Πρόγραμμα", "🇬🇷 Έλληνες Competitors", "🌐 Ξένοι Competitors",
     "📈 Ιστορικό & Analytics", "🔑 Keywords", "💡 Ιδέες", "🎯 Στόχοι",
-    "📜 Prompts Library", "🖼️ Thumbnail AI Editor", "📝 Transcript Extractor"
+    "📜 Prompts Library", "🖼️ Thumbnail AI Editor", "📝 Transcript Extractor",
+    new_tab_label
 ])
 
 # ------------------------------------------
-# 1. DASHBOARD (ΜΟΝΟ ΕΛΛΗΝΙΚΑ ΚΑΝΑΛΙΑ)
+# 1. DASHBOARD (ΜΟΝΟ ΕΛΛΗΝΙΚΑ ΚΑΝΑΛΙΑ + ΝΕΑ ΒΙΝΤΕΟ)
 # ------------------------------------------
 with tabs[0]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🏠 Επισκόπηση Καναλιού & Ελληνικού Ανταγωνισμού</h3>", unsafe_allow_html=True)
     my_ch = st.session_state.db.get("my_channel", {})
     comps_gr = st.session_state.db.get("competitors_gr", [])
-    
+
     synced_gr = [c for c in comps_gr if c.get("subs", 0) > 0]
     avg_subs_gr = round(sum(c.get("subs", 0) for c in synced_gr) / len(synced_gr)) if synced_gr else 0
     avg_views_gr = round(sum(c.get("avgViews", 0) for c in synced_gr) / len(synced_gr)) if synced_gr else 0
-    
+
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.metric("📺 Το Κανάλι Μου (Subs)", fmt(my_ch.get('subs', 0)), f"{my_ch.get('name', 'Tsouros Marine')}")
@@ -644,21 +938,21 @@ with tabs[0]:
     with c3:
         st.metric("👀 Μ.Ο. Avg Views (Ελληνικά)", fmt(avg_views_gr))
     with c4:
-        st.metric("💡 Ιδέες σε Αναμονή", len(st.session_state.db.get("ideas", [])))
+        st.metric("🚨 Νέα Βίντεο Ανταγωνιστών", all_new_badge_count, f"💡 {len(st.session_state.db.get('ideas', []))} ιδέες")
 
     st.markdown("---")
 
     curr_month_str = datetime.date.today().strftime("%Y-%m")
     goals_list = st.session_state.db.get("goals", [])
     curr_goal = next((g for g in goals_list if g.get("month", "").startswith(curr_month_str) or g.get("month", "") == curr_month_str), None)
-    
+
     col_dash_left, col_dash_right = st.columns(2)
     with col_dash_left:
         st.markdown(f"<h4 style='color:#38bdf8; font-weight:800;'>🎯 Στόχος Τρέχοντος Μήνα ({curr_month_str})</h4>", unsafe_allow_html=True)
         if curr_goal:
             sched_items = st.session_state.db.get("schedule", [])
             published_month = len([s for s in sched_items if s.get("status") == "Published" and s.get("date", "").startswith(curr_month_str)])
-            
+
             t_subs = int(curr_goal.get("subs", 0))
             t_views = int(curr_goal.get("views", 0))
             t_uploads = int(curr_goal.get("uploads", 0))
@@ -701,6 +995,29 @@ with tabs[0]:
             ))
             fig.update_layout(height=280, margin=dict(l=20, r=20, t=20, b=20), paper_bgcolor="#151c2c", plot_bgcolor="#151c2c", font=dict(color="#fff"))
             st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("Κάντε **Sync API** στην καρτέλα 🇬🇷 Έλληνες Competitors για να εμφανιστεί το benchmark.")
+
+    # Τελευταία Νέα Βίντεο Ανταγωνιστών στο Dashboard
+    dash_vids = []
+    for c in comps_gr:
+        for v in c.get("latest_videos", []):
+            dash_vids.append({**v, "channel": c["name"]})
+    dash_vids.sort(key=lambda x: parse_yt_date(x.get("publishedAt", "")), reverse=True)
+    if dash_vids:
+        st.markdown("<h4 style='color:#38bdf8; font-weight:800; margin-top:15px;'>🚨 Πιο Πρόσφατα Uploads Ελλήνων Ανταγωνιστών</h4>", unsafe_allow_html=True)
+        for v in dash_vids[:5]:
+            badge_n = "🆕 " if v.get("is_new") else ""
+            yt_u = f"https://www.youtube.com/watch?v={v['videoId']}"
+            st.markdown(
+                f"<div class='video-feed-card {'is-new' if v.get('is_new') else ''}'>"
+                f"{badge_n}<strong style='color:#38bdf8;'>{html.escape(v['channel'])}</strong> • "
+                f"<span style='color:#94a3b8;'>{time_ago_gr(v.get('publishedAt'))}</span> • "
+                f"<a href='{yt_u}' target='_blank' style='color:#ffffff; font-weight:800;'>{html.escape(v['title'])} ↗</a> "
+                f"<span style='color:#10b981; font-weight:700;'>({fmt(v.get('views', 0))} views)</span>"
+                f"</div>",
+                unsafe_allow_html=True
+            )
 
 # ------------------------------------------
 # 2-5. STRATEGY TABS (INLINE EDIT & DELETE)
@@ -735,9 +1052,7 @@ for key, t_view, t_title in strat_map:
             s_desc = st.text_area("Περιγραφή Βήματος", height=100, key=f"inp_d_{key}")
             if st.form_submit_button("➕ Προσθήκη Βήματος", use_container_width=True):
                 if s_title and s_desc:
-                    if "strategies" not in st.session_state.db: st.session_state.db["strategies"] = {}
-                    if key not in st.session_state.db["strategies"]: st.session_state.db["strategies"][key] = []
-                    st.session_state.db["strategies"][key].append({"step": s_title, "desc": s_desc})
+                    st.session_state.db.setdefault("strategies", {}).setdefault(key, []).append({"step": s_title, "desc": s_desc})
                     save_data(st.session_state.db)
                     st.success("Το βήμα προστέθηκε επιτυχώς!")
                     st.rerun()
@@ -748,7 +1063,7 @@ for key, t_view, t_title in strat_map:
 with tabs[5]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>📅 Πρόγραμμα Δημοσιεύσεων</h3>", unsafe_allow_html=True)
     sched_list = st.session_state.db.get("schedule", [])
-    
+
     col_sc_add, col_sc_edit, col_sc_del = st.columns(3)
     with col_sc_add:
         with st.expander("➕ Προσθήκη Νέου Βίντεο"):
@@ -760,8 +1075,7 @@ with tabs[5]:
                 sc_status = st.selectbox("Status", ["Ιδέα", "Script", "Filming", "Editing", "Ready", "Published"])
                 if st.form_submit_button("➕ Προσθήκη"):
                     if sc_title:
-                        if "schedule" not in st.session_state.db: st.session_state.db["schedule"] = []
-                        st.session_state.db["schedule"].append({
+                        st.session_state.db.setdefault("schedule", []).append({
                             "id": str(datetime.datetime.now().timestamp()), "date": str(sc_date),
                             "time": str(sc_time)[:5], "platform": sc_plat, "title": sc_title, "status": sc_status
                         })
@@ -779,7 +1093,9 @@ with tabs[5]:
                     with st.form("edit_sched_form"):
                         e_sc_title = st.text_input("Τίτλος", value=target_sc.get("title", ""))
                         e_sc_date = st.text_input("Ημερομηνία (YYYY-MM-DD)", value=target_sc.get("date", ""))
-                        e_sc_status = st.selectbox("Status", ["Ιδέα", "Script", "Filming", "Editing", "Ready", "Published"], index=["Ιδέα", "Script", "Filming", "Editing", "Ready", "Published"].index(target_sc.get("status", "Ιδέα")))
+                        statuses = ["Ιδέα", "Script", "Filming", "Editing", "Ready", "Published"]
+                        cur_st = target_sc.get("status", "Ιδέα")
+                        e_sc_status = st.selectbox("Status", statuses, index=statuses.index(cur_st) if cur_st in statuses else 0)
                         if st.form_submit_button("💾 Αποθήκευση Αλλαγών"):
                             target_sc["title"] = e_sc_title
                             target_sc["date"] = e_sc_date
@@ -804,14 +1120,14 @@ with tabs[5]:
         for s in sched_list:
             st_val = s.get("status", "Ιδέα")
             st_color = {"Published": "#10b981", "Ready": "#38bdf8", "Editing": "#facc15", "Filming": "#a855f7", "Script": "#60a5fa"}.get(st_val, "#f43f5e")
-            st_badge = f'<span style="background:{st_color}25; color:{st_color}; border:1px solid {st_color}50; padding:3px 10px; border-radius:12px; font-weight:800;">{st_val}</span>'
+            st_badge = f'<span style="background:{st_color}25; color:{st_color}; border:1px solid {st_color}50; padding:3px 10px; border-radius:12px; font-weight:800;">{html.escape(st_val)}</span>'
 
             row_sc = (
                 f'<tr>'
-                f'<td style="font-weight:700; color:#38bdf8;">{s.get("date", "—")}</td>'
-                f'<td style="text-align:center;">{s.get("time", "—")}</td>'
-                f'<td style="text-align:center; font-weight:700;">{s.get("platform", "—")}</td>'
-                f'<td style="font-weight:700; color:#ffffff;">{s.get("title", "—")}</td>'
+                f'<td style="font-weight:700; color:#38bdf8;">{html.escape(str(s.get("date", "—")))}</td>'
+                f'<td style="text-align:center;">{html.escape(str(s.get("time", "—")))}</td>'
+                f'<td style="text-align:center; font-weight:700;">{html.escape(str(s.get("platform", "—")))}</td>'
+                f'<td style="font-weight:700; color:#ffffff;">{html.escape(str(s.get("title", "—")))}</td>'
                 f'<td style="text-align:center;">{st_badge}</td>'
                 f'</tr>'
             )
@@ -833,41 +1149,44 @@ with tabs[5]:
 with tabs[6]:
     comps = st.session_state.db.get("competitors_gr", [])
     st.markdown(f"<h3 style='color:#38bdf8; font-weight:800;'>🇬🇷 Έλληνες Competitors ({len(comps)} Κανάλια)</h3>", unsafe_allow_html=True)
-    
-    col_btn1, col_btn2 = st.columns([1, 4])
+
+    col_btn1, col_btn2 = st.columns([1.4, 3.6])
     with col_btn1:
         if st.button("🔄 Ανανέωση Όλων (Sync API)", key="sync_gr_btn", use_container_width=True):
-            ids = []
-            for c in comps:
-                cid = resolve_handle(YOUTUBE_API_KEY, c["handle"])
-                c["resolvedId"] = cid
-                if cid: ids.append(cid)
-            
-            stats_map = fetch_channel_stats(YOUTUBE_API_KEY, ids)
-            now_iso = datetime.date.today().isoformat()
-            
-            for c in comps:
-                cid = c.get("resolvedId")
-                if cid and cid in stats_map:
-                    prev_subs = c.get("subs", 0)
-                    c.update(stats_map[cid])
-                    curr_subs = c.get("subs", 0)
-                    
-                    if "history" not in c or not isinstance(c["history"], list):
-                        c["history"] = []
-                    
-                    if prev_subs > 0:
-                        c["growth"] = round(((curr_subs - prev_subs) / prev_subs) * 100, 2)
-                    c["history"].append({"date": now_iso, "subs": curr_subs})
-            
-            my_c = st.session_state.db["my_channel"]
-            my_id = resolve_handle(YOUTUBE_API_KEY, my_c["handle"])
-            if my_id and my_id in stats_map:
-                my_c.update(stats_map[my_id])
-                
-            save_data(st.session_state.db)
-            st.success("✅ Όλα τα κανάλια ανανεώθηκαν και αποθηκεύτηκαν!")
-            st.rerun()
+            with st.spinner("⏳ Συγχρονισμός καναλιών..."):
+                ids = []
+                for c in comps:
+                    cid = c.get("resolvedId") or resolve_handle(YOUTUBE_API_KEY, c["handle"])
+                    c["resolvedId"] = cid
+                    if cid:
+                        ids.append(cid)
+
+                my_c = st.session_state.db["my_channel"]
+                my_id = my_c.get("resolvedId") or resolve_handle(YOUTUBE_API_KEY, my_c["handle"])
+                my_c["resolvedId"] = my_id
+                if my_id:
+                    ids.append(my_id)
+
+                stats_map = fetch_channel_stats(YOUTUBE_API_KEY, ids)
+                now_iso = datetime.date.today().isoformat()
+
+                for c in comps:
+                    cid = c.get("resolvedId")
+                    if cid and cid in stats_map:
+                        prev_subs = c.get("subs", 0)
+                        c.update(stats_map[cid])
+                        curr_subs = c.get("subs", 0)
+                        c.setdefault("history", [])
+                        if prev_subs > 0:
+                            c["growth"] = round(((curr_subs - prev_subs) / prev_subs) * 100, 2)
+                        c["history"].append({"date": now_iso, "subs": curr_subs})
+
+                if my_id and my_id in stats_map:
+                    my_c.update(stats_map[my_id])
+
+                save_data(st.session_state.db)
+                st.success("✅ Όλα τα κανάλια ανανεώθηκαν και αποθηκεύτηκαν!")
+                st.rerun()
 
     col_add, col_edit, col_del = st.columns(3)
     with col_add:
@@ -892,6 +1211,9 @@ with tabs[6]:
                         new_name = st.text_input("Όνομα", value=target_comp.get("name", ""))
                         new_handle = st.text_input("@handle ή UC ID", value=target_comp.get("handle", ""))
                         if st.form_submit_button("💾 Αποθήκευση Αλλαγών"):
+                            if new_handle != target_comp.get("handle"):
+                                target_comp["resolvedId"] = ""
+                                target_comp["uploadsPlaylistId"] = ""
                             target_comp["name"] = new_name
                             target_comp["handle"] = new_handle
                             save_data(st.session_state.db)
@@ -925,9 +1247,19 @@ with tabs[6]:
         growth = c.get("growth", 0.0)
         growth_html = f'<span class="growth-up">+{growth}%</span>' if growth > 0 else (f'<span class="growth-down">{growth}%</span>' if growth < 0 else '<span class="growth-flat">0%</span>')
 
+        vids = c.get("latest_videos", [])
+        if vids:
+            newest_v = vids[0]
+            new_tag = '<span style="background:#ef4444; color:#fff; padding:1px 6px; border-radius:6px; font-size:0.7rem; font-weight:800; margin-right:5px;">🆕</span>' if newest_v.get("is_new") else ""
+            short_t = html.escape(newest_v.get("title", "")[:34]) + ("..." if len(newest_v.get("title", "")) > 34 else "")
+            yt_link = f"https://www.youtube.com/watch?v={newest_v['videoId']}"
+            last_vid_html = f'{new_tag}<a href="{yt_link}" target="_blank" style="color:#38bdf8; text-decoration:none; font-weight:700;">{short_t}</a><br><small style="color:#94a3b8;">{time_ago_gr(newest_v.get("publishedAt"))} • {fmt(newest_v.get("views", 0))} views</small>'
+        else:
+            last_vid_html = '<span style="color:#64748b;">—</span>'
+
         row = (
             f'<tr class="{row_cls}">'
-            f'<td style="font-weight:700;">{c["name"]} {badge}</td>'
+            f'<td style="font-weight:700;">{html.escape(c["name"])} {badge}</td>'
             f'<td style="text-align:right; font-weight:800; color:#ffffff;">{fmt(c.get("subs", 0))}</td>'
             f'<td style="text-align:right;">{fmt(c.get("totalViews", 0))}</td>'
             f'<td style="text-align:right;">{fmt(c.get("videos", 0))}</td>'
@@ -935,16 +1267,18 @@ with tabs[6]:
             f'<td style="text-align:right;">{c.get("viewsPerSub", 0.0)}</td>'
             f'<td style="text-align:right;">{c.get("efficiency", 0.0)}</td>'
             f'<td style="text-align:center;">{growth_html}</td>'
+            f'<td style="min-width:210px;">{last_vid_html}</td>'
             f'</tr>'
         )
         rows_list.append(row)
 
     table_html = (
         '<div class="data-table-container"><table class="custom-table"><thead><tr>'
-        '<th style="text-align:left;">CHANNEL</th><th style="text-align:right;">SUBSCRIBERS (ΑΚΡΙΒΗΣ)</th>'
+        '<th style="text-align:left;">CHANNEL</th><th style="text-align:right;">SUBSCRIBERS</th>'
         '<th style="text-align:right;">TOTAL VIEWS</th><th style="text-align:right;">VIDEOS</th>'
         '<th style="text-align:right;">AVG VIEWS</th><th style="text-align:right;">VIEWS/SUB</th>'
         '<th style="text-align:right;">EFFICIENCY</th><th style="text-align:center;">GROWTH</th>'
+        '<th style="text-align:left;">ΤΕΛΕΥΤΑΙΟ UPLOAD</th>'
         '</tr></thead><tbody>' + "".join(rows_list) + '</tbody></table></div>'
     )
     st.markdown(table_html, unsafe_allow_html=True)
@@ -955,29 +1289,31 @@ with tabs[6]:
 with tabs[7]:
     comps_intl = st.session_state.db.get("competitors_intl", [])
     st.markdown(f"<h3 style='color:#38bdf8; font-weight:800;'>🌐 Ξένοι Competitors ({len(comps_intl)} Κανάλια)</h3>", unsafe_allow_html=True)
-    
-    col_ibtn1, col_ibtn2 = st.columns([1, 4])
+
+    col_ibtn1, col_ibtn2 = st.columns([1.4, 3.6])
     with col_ibtn1:
         if st.button("🔄 Ανανέωση Όλων (Sync API)", key="sync_intl_btn", use_container_width=True):
-            ids = []
-            for c in comps_intl:
-                cid = resolve_handle(YOUTUBE_API_KEY, c["handle"])
-                c["resolvedId"] = cid
-                if cid: ids.append(cid)
-            
-            stats_map = fetch_channel_stats(YOUTUBE_API_KEY, ids)
-            for c in comps_intl:
-                cid = c.get("resolvedId")
-                if cid and cid in stats_map:
-                    prev_subs = c.get("subs", 0)
-                    c.update(stats_map[cid])
-                    curr_subs = c.get("subs", 0)
-                    if prev_subs > 0:
-                        c["growth"] = round(((curr_subs - prev_subs) / prev_subs) * 100, 2)
-            
-            save_data(st.session_state.db)
-            st.success("✅ Όλοι οι ξένοι competitors ανανεώθηκαν!")
-            st.rerun()
+            with st.spinner("⏳ Συγχρονισμός ξένων καναλιών..."):
+                ids = []
+                for c in comps_intl:
+                    cid = c.get("resolvedId") or resolve_handle(YOUTUBE_API_KEY, c["handle"])
+                    c["resolvedId"] = cid
+                    if cid:
+                        ids.append(cid)
+
+                stats_map = fetch_channel_stats(YOUTUBE_API_KEY, ids)
+                for c in comps_intl:
+                    cid = c.get("resolvedId")
+                    if cid and cid in stats_map:
+                        prev_subs = c.get("subs", 0)
+                        c.update(stats_map[cid])
+                        curr_subs = c.get("subs", 0)
+                        if prev_subs > 0:
+                            c["growth"] = round(((curr_subs - prev_subs) / prev_subs) * 100, 2)
+
+                save_data(st.session_state.db)
+                st.success("✅ Όλοι οι ξένοι competitors ανανεώθηκαν!")
+                st.rerun()
 
     col_iadd, col_iedit, col_idel = st.columns(3)
     with col_iadd:
@@ -1004,6 +1340,9 @@ with tabs[7]:
                         new_icountry = st.text_input("Χώρα", value=target_icomp.get("country", ""))
                         new_ihandle = st.text_input("@handle ή Channel ID", value=target_icomp.get("handle", ""))
                         if st.form_submit_button("💾 Αποθήκευση Αλλαγών"):
+                            if new_ihandle != target_icomp.get("handle"):
+                                target_icomp["resolvedId"] = ""
+                                target_icomp["uploadsPlaylistId"] = ""
                             target_icomp["name"] = new_iname
                             target_icomp["country"] = new_icountry
                             target_icomp["handle"] = new_ihandle
@@ -1035,9 +1374,19 @@ with tabs[7]:
         growth = c.get("growth", 0.0)
         growth_html = f'<span class="growth-up">+{growth}%</span>' if growth > 0 else (f'<span class="growth-down">{growth}%</span>' if growth < 0 else '<span class="growth-flat">0%</span>')
 
+        vids = c.get("latest_videos", [])
+        if vids:
+            newest_v = vids[0]
+            new_tag = '<span style="background:#ef4444; color:#fff; padding:1px 6px; border-radius:6px; font-size:0.7rem; font-weight:800; margin-right:5px;">🆕</span>' if newest_v.get("is_new") else ""
+            short_t = html.escape(newest_v.get("title", "")[:34]) + ("..." if len(newest_v.get("title", "")) > 34 else "")
+            yt_link = f"https://www.youtube.com/watch?v={newest_v['videoId']}"
+            last_vid_html = f'{new_tag}<a href="{yt_link}" target="_blank" style="color:#38bdf8; text-decoration:none; font-weight:700;">{short_t}</a><br><small style="color:#94a3b8;">{time_ago_gr(newest_v.get("publishedAt"))} • {fmt(newest_v.get("views", 0))} views</small>'
+        else:
+            last_vid_html = '<span style="color:#64748b;">—</span>'
+
         row_intl = (
             f'<tr>'
-            f'<td style="font-weight:700;">{c["name"]}</td><td>{c.get("country", "—")}</td>'
+            f'<td style="font-weight:700;">{html.escape(c["name"])}</td><td>{html.escape(str(c.get("country", "—")))}</td>'
             f'<td style="text-align:right; font-weight:800; color:#ffffff;">{fmt(c.get("subs", 0))}</td>'
             f'<td style="text-align:right;">{fmt(c.get("totalViews", 0))}</td>'
             f'<td style="text-align:right;">{fmt(c.get("videos", 0))}</td>'
@@ -1045,6 +1394,7 @@ with tabs[7]:
             f'<td style="text-align:right;">{c.get("viewsPerSub", 0.0)}</td>'
             f'<td style="text-align:right;">{c.get("efficiency", 0.0)}</td>'
             f'<td style="text-align:center;">{growth_html}</td>'
+            f'<td style="min-width:210px;">{last_vid_html}</td>'
             f'</tr>'
         )
         rows_intl_list.append(row_intl)
@@ -1052,10 +1402,10 @@ with tabs[7]:
     table_intl_html = (
         '<div class="data-table-container"><table class="custom-table"><thead><tr>'
         '<th style="text-align:left;">CHANNEL</th><th style="text-align:left;">ΧΩΡΑ</th>'
-        '<th style="text-align:right;">SUBSCRIBERS (ΑΚΡΙΒΗΣ)</th><th style="text-align:right;">TOTAL VIEWS</th>'
+        '<th style="text-align:right;">SUBSCRIBERS</th><th style="text-align:right;">TOTAL VIEWS</th>'
         '<th style="text-align:right;">VIDEOS</th><th style="text-align:right;">AVG VIEWS</th>'
         '<th style="text-align:right;">VIEWS/SUB</th><th style="text-align:right;">EFFICIENCY</th>'
-        '<th style="text-align:center;">GROWTH</th>'
+        '<th style="text-align:center;">GROWTH</th><th style="text-align:left;">ΤΕΛΕΥΤΑΙΟ UPLOAD</th>'
         '</tr></thead><tbody>' + "".join(rows_intl_list) + '</tbody></table></div>'
     )
     st.markdown(table_intl_html, unsafe_allow_html=True)
@@ -1091,7 +1441,7 @@ with tabs[8]:
                     comments = st.number_input("💬 YT Comments", min_value=0, step=5)
                     d_links = st.number_input("🔗 Desc Link Count", min_value=0, step=1)
                     d_words = st.number_input("📝 Desc Word Count", min_value=0, step=10)
-                    
+
                     st.markdown("<p style='color:#38bdf8; font-weight:800; margin-bottom:2px;'>📊 Πηγές Επισκεψιμότητας & Ώρες</p>", unsafe_allow_html=True)
                     src_1 = st.selectbox("1η Κύρια Πηγή:", ["— Καμία —"] + TRAFFIC_SOURCE_OPTIONS, key="an_src1")
                     hours_1 = st.number_input("Ώρες 1ης Πηγής (h)", min_value=0.0, step=0.1, key="an_h1")
@@ -1100,24 +1450,24 @@ with tabs[8]:
 
                 if st.form_submit_button("➕ Αποθήκευση Βίντεο", use_container_width=True):
                     if t:
-                        if "analytics" not in st.session_state.db: st.session_state.db["analytics"] = []
                         sources_list = []
                         if wt > 0:
                             if src_1 != "— Καμία —" and hours_1 > 0:
-                                pct_1 = round((hours_1 / wt) * 100, 1)
-                                sources_list.append(f"{src_1}: {hours_1}h ({pct_1}%)")
-                            elif src_1 != "— Καμία —": sources_list.append(src_1)
+                                sources_list.append(f"{src_1}: {hours_1}h ({round((hours_1 / wt) * 100, 1)}%)")
+                            elif src_1 != "— Καμία —":
+                                sources_list.append(src_1)
                             if src_2 != "— Καμία —" and hours_2 > 0:
-                                pct_2 = round((hours_2 / wt) * 100, 1)
-                                sources_list.append(f"{src_2}: {hours_2}h ({pct_2}%)")
-                            elif src_2 != "— Καμία —": sources_list.append(src_2)
+                                sources_list.append(f"{src_2}: {hours_2}h ({round((hours_2 / wt) * 100, 1)}%)")
+                            elif src_2 != "— Καμία —":
+                                sources_list.append(src_2)
                         else:
-                            if src_1 != "— Καμία —": sources_list.append(src_1)
-                            if src_2 != "— Καμία —": sources_list.append(src_2)
-                        
-                        sources_str = ", ".join(sources_list) if sources_list else "—"
+                            if src_1 != "— Καμία —":
+                                sources_list.append(src_1)
+                            if src_2 != "— Καμία —":
+                                sources_list.append(src_2)
 
-                        st.session_state.db["analytics"].append({
+                        sources_str = ", ".join(sources_list) if sources_list else "—"
+                        st.session_state.db.setdefault("analytics", []).append({
                             "id": str(datetime.datetime.now().timestamp()), "title": t, "type": typ,
                             "upload_date": str(u_date), "views": int(views), "unique_viewers": int(unique_viewers),
                             "ctr": float(ctr), "retention": float(ret), "avd": avd or "—", "new_subs": int(new_subs),
@@ -1184,8 +1534,10 @@ with tabs[8]:
         sort_dir_an = st.radio("Σειρά:", ["Φθίνουσα ⬇️", "Αύξουσα ⬆️"], horizontal=True, key="sort_dir_an")
 
     filtered_analytics = list(analytics_list)
-    if filter_type == "Long-form (16:9)": filtered_analytics = [a for a in filtered_analytics if "Long" in a.get("type", "")]
-    elif filter_type == "Shorts (9:16)": filtered_analytics = [a for a in filtered_analytics if "Shorts" in a.get("type", "")]
+    if filter_type == "Long-form (16:9)":
+        filtered_analytics = [a for a in filtered_analytics if "Long" in a.get("type", "")]
+    elif filter_type == "Shorts (9:16)":
+        filtered_analytics = [a for a in filtered_analytics if "Shorts" in a.get("type", "")]
 
     is_a_desc = "Φθίνουσα" in sort_dir_an
     if "Προβολές" in sort_by_an: sorted_analytics = sorted(filtered_analytics, key=lambda x: x.get("views", 0), reverse=is_a_desc)
@@ -1212,18 +1564,18 @@ with tabs[8]:
             subs_count = a.get("new_subs", 0)
             subs_badge = f'<span style="background:rgba(16,185,129,0.2); color:#10b981; padding:3px 8px; border-radius:8px; font-weight:800; white-space:nowrap;">+{subs_count}</span>' if subs_count > 0 else f'<span style="color:#94a3b8; white-space:nowrap;">{subs_count}</span>'
             src_str = a.get("sources", "—")
-            src_html = '<div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">' + "".join([f'<span class="source-badge">{p}</span>' for p in [s.strip() for s in src_str.split(",") if s.strip()]]) + '</div>' if src_str != "—" else '<span style="color:#94a3b8;">—</span>'
+            src_html = '<div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">' + "".join([f'<span class="source-badge">{html.escape(p)}</span>' for p in [s.strip() for s in src_str.split(",") if s.strip()]]) + '</div>' if src_str != "—" else '<span style="color:#94a3b8;">—</span>'
 
             row_an = (
                 f'<tr>'
-                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:240px;">{a.get("title", "—")}</td>'
-                f'<td style="text-align:center; color:#cbd5e1; font-weight:700; min-width:110px; white-space:nowrap;">{a.get("upload_date", "—")}</td>'
+                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:240px;">{html.escape(str(a.get("title", "—")))}</td>'
+                f'<td style="text-align:center; color:#cbd5e1; font-weight:700; min-width:110px; white-space:nowrap;">{html.escape(str(a.get("upload_date", "—")))}</td>'
                 f'<td style="text-align:center; min-width:115px; white-space:nowrap;">{typ_badge}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#ffffff; min-width:95px;">{fmt(a.get("views", 0))}</td>'
                 f'<td style="text-align:right; font-weight:700; color:#cbd5e1; min-width:95px;">{fmt(a.get("unique_viewers", 0))}</td>'
                 f'<td style="text-align:center; min-width:85px;">{ctr_badge}</td>'
                 f'<td style="text-align:center; min-width:95px;">{ret_badge}</td>'
-                f'<td style="text-align:center; font-weight:700; color:#38bdf8; min-width:105px; white-space:nowrap;">{a.get("avd", "—")}</td>'
+                f'<td style="text-align:center; font-weight:700; color:#38bdf8; min-width:105px; white-space:nowrap;">{html.escape(str(a.get("avd", "—")))}</td>'
                 f'<td style="text-align:center; min-width:85px;">{subs_badge}</td>'
                 f'<td style="text-align:right; font-weight:700; color:#10b981; min-width:85px;">{fmt(a.get("likes", 0))}</td>'
                 f'<td style="text-align:right; font-weight:700; color:#facc15; min-width:85px;">{fmt(a.get("comments", 0))}</td>'
@@ -1258,15 +1610,18 @@ with tabs[9]:
     keywords_list = st.session_state.db.get("keywords", [])
 
     col_q1, col_q2, col_q3 = st.columns([2.5, 1.2, 1.2])
-    with col_q1: quick_kw = st.text_input("🔎 Γρήγορη Έρευνα Tag / Keyword:", placeholder="π.χ. Spinning για Λαβράκια...")
+    with col_q1:
+        quick_kw = st.text_input("🔎 Γρήγορη Έρευνα Tag / Keyword:", placeholder="π.χ. Spinning για Λαβράκια...")
     with col_q2:
         st.write(""); st.write("")
         if st.button("🔴 YouTube Search", use_container_width=True):
-            if quick_kw: st.markdown(f'<a href="https://www.youtube.com/results?search_query={urllib.parse.quote(quick_kw)}" target="_blank"><button style="width:100%; padding:10px; background:#ef4444; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο YouTube ↗</button></a>', unsafe_allow_html=True)
+            if quick_kw:
+                st.markdown(f'<a href="https://www.youtube.com/results?search_query={urllib.parse.quote(quick_kw)}" target="_blank"><button style="width:100%; padding:10px; background:#ef4444; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο YouTube ↗</button></a>', unsafe_allow_html=True)
     with col_q3:
         st.write(""); st.write("")
         if st.button("📈 Google Trends", use_container_width=True):
-            if quick_kw: st.markdown(f'<a href="https://trends.google.com/trends/explore?q={urllib.parse.quote(quick_kw)}&geo=GR" target="_blank"><button style="width:100%; padding:10px; background:#3b82f6; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο Trends ↗</button></a>', unsafe_allow_html=True)
+            if quick_kw:
+                st.markdown(f'<a href="https://trends.google.com/trends/explore?q={urllib.parse.quote(quick_kw)}&geo=GR" target="_blank"><button style="width:100%; padding:10px; background:#3b82f6; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο Trends ↗</button></a>', unsafe_allow_html=True)
 
     col_k_add, col_k_edit, col_k_del = st.columns(3)
     with col_k_add:
@@ -1292,8 +1647,7 @@ with tabs[9]:
 
                 if st.form_submit_button("➕ Αποθήκευση Tag & Σκορ", use_container_width=True):
                     if kw_tag:
-                        if "keywords" not in st.session_state.db: st.session_state.db["keywords"] = []
-                        st.session_state.db["keywords"].append({
+                        st.session_state.db.setdefault("keywords", []).append({
                             "id": str(datetime.datetime.now().timestamp()), "tag": kw_tag, "target": kw_target or "—",
                             "my_rank": kw_my_rank or "—", "google_rank": kw_google_rank or "—", "tb_rank": kw_tb_rank or "—",
                             "monthly": int(kw_monthly), "score": int(kw_overall_score), "volume": kw_volume,
@@ -1369,18 +1723,18 @@ with tabs[9]:
 
             row_kw = (
                 f'<tr>'
-                f'<td style="font-weight:800; color:#38bdf8; font-size:1rem; min-width:180px;">{k.get("tag", "—")}</td>'
+                f'<td style="font-weight:800; color:#38bdf8; font-size:1rem; min-width:180px;">{html.escape(str(k.get("tag", "—")))}</td>'
                 f'<td style="text-align:center;">{rank_badge(k.get("my_rank"), is_my=True)}</td>'
                 f'<td style="text-align:center;">{google_rank_badge(k.get("google_rank"))}</td>'
                 f'<td style="text-align:center;">{rank_badge(k.get("tb_rank"), is_my=False)}</td>'
                 f'<td style="text-align:center;">{score_badge(k.get("score"))}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#ffffff;">{monthly_str}</td>'
-                f'<td style="text-align:center; font-weight:700;">{k.get("volume", "—")}</td>'
-                f'<td style="text-align:center; font-weight:700;">{k.get("competition", "—")}</td>'
-                f'<td style="text-align:center; font-weight:700;">{k.get("optimization", "—")}</td>'
-                f'<td style="font-weight:600; color:#cbd5e1; min-width:160px;">{k.get("target", "—")}</td>'
+                f'<td style="text-align:center; font-weight:700;">{html.escape(str(k.get("volume", "—")))}</td>'
+                f'<td style="text-align:center; font-weight:700;">{html.escape(str(k.get("competition", "—")))}</td>'
+                f'<td style="text-align:center; font-weight:700;">{html.escape(str(k.get("optimization", "—")))}</td>'
+                f'<td style="font-weight:600; color:#cbd5e1; min-width:160px;">{html.escape(str(k.get("target", "—")))}</td>'
                 f'<td style="text-align:center;">{prio_html}</td>'
-                f'<td style="text-align:center; font-weight:700; color:#ffffff;">{k.get("status", "Νέα")}</td>'
+                f'<td style="text-align:center; font-weight:700; color:#ffffff;">{html.escape(str(k.get("status", "Νέα")))}</td>'
                 f'</tr>'
             )
             rows_kw_list.append(row_kw)
@@ -1414,8 +1768,7 @@ with tabs[10]:
                 tags = st.text_input("Tags (χωρισμένα με κόμμα)")
                 if st.form_submit_button("➕ Προσθήκη"):
                     if txt:
-                        if "ideas" not in st.session_state.db: st.session_state.db["ideas"] = []
-                        st.session_state.db["ideas"].append({
+                        st.session_state.db.setdefault("ideas", []).append({
                             "id": str(datetime.datetime.now().timestamp()), "text": txt,
                             "tags": [t.strip() for t in tags.split(",") if t.strip()], "date": str(datetime.date.today())
                         })
@@ -1451,18 +1804,17 @@ with tabs[10]:
                     st.success("Η ιδέα διαγράφηκε!")
                     st.rerun()
 
-    # Πίνακας Ιδεών (Dark HTML Table)
     if ideas_list:
         rows_ideas_list = []
         for i in ideas_list:
             tags_arr = i.get("tags", [])
-            tags_badges = "".join([f'<span class="source-badge">#{t}</span> ' for t in tags_arr]) if tags_arr else '<span style="color:#94a3b8;">—</span>'
-            
+            tags_badges = "".join([f'<span class="source-badge">#{html.escape(t)}</span> ' for t in tags_arr]) if tags_arr else '<span style="color:#94a3b8;">—</span>'
+
             row_i = (
                 f'<tr>'
-                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:300px;">{i.get("text", "—")}</td>'
+                f'<td style="font-weight:700; color:#ffffff; font-size:0.95rem; min-width:300px;">{html.escape(str(i.get("text", "—")))}</td>'
                 f'<td style="min-width:180px;">{tags_badges}</td>'
-                f'<td style="text-align:center; color:#38bdf8; font-weight:700; min-width:110px; white-space:nowrap;">{i.get("date", "—")}</td>'
+                f'<td style="text-align:center; color:#38bdf8; font-weight:700; min-width:110px; white-space:nowrap;">{html.escape(str(i.get("date", "—")))}</td>'
                 f'</tr>'
             )
             rows_ideas_list.append(row_i)
@@ -1479,7 +1831,7 @@ with tabs[10]:
         st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν έχετε καταχωρήσει ιδέες ακόμα. Προσθέστε μία παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
-# 12. GOALS (DARK TABLE & VISUAL CARDS - FIXED)
+# 12. GOALS (DARK TABLE & VISUAL CARDS)
 # ------------------------------------------
 with tabs[11]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🎯 Μηνιαίοι Στόχοι & Παρακολούθηση</h3>", unsafe_allow_html=True)
@@ -1490,14 +1842,13 @@ with tabs[11]:
     with col_g_add:
         with st.expander("➕ Προσθήκη Νέου Στόχου"):
             with st.form("goal_form_add", clear_on_submit=True):
-                m = st.text_input("Μήνας (π.χ. 2026-10)")
+                m = st.text_input("Μήνας (π.χ. 2026-12)")
                 s = st.number_input("Στόχος Νέων Subs", step=10, min_value=0)
                 v = st.number_input("Στόχος Views", step=1000, min_value=0)
                 u = st.number_input("Στόχος Uploads", step=1, min_value=0)
                 if st.form_submit_button("➕ Αποθήκευση"):
                     if m:
-                        if "goals" not in st.session_state.db: st.session_state.db["goals"] = []
-                        st.session_state.db["goals"].append({
+                        st.session_state.db.setdefault("goals", []).append({
                             "id": str(datetime.datetime.now().timestamp()),
                             "month": m.strip(), "subs": int(s), "views": int(v), "uploads": int(u)
                         })
@@ -1537,7 +1888,6 @@ with tabs[11]:
                     st.success("Ο στόχος διαγράφηκε!")
                     st.rerun()
 
-    # ΟΠΤΙΚΕΣ ΚΑΡΤΕΣ ΠΡΟΟΔΟΥ ΑΝΑ ΜΗΝΑ (ΚΑΘΑΡΟ HTML ΧΩΡΙΣ ΚΩΔΙΚΑ)
     if goals_list:
         st.markdown("<h4 style='color:#38bdf8; font-weight:800; margin-top:20px;'>📊 Κάρτες Προόδου Στόχων</h4>", unsafe_allow_html=True)
         for g in goals_list:
@@ -1545,15 +1895,14 @@ with tabs[11]:
             t_subs = int(g.get("subs", 0))
             t_views = int(g.get("views", 0))
             t_uploads = int(g.get("uploads", 0))
-            
+
             published_month = len([s for s in sched_items if s.get("status") == "Published" and s.get("date", "").startswith(m_str)])
             up_pct = min(100, round((published_month / t_uploads) * 100)) if t_uploads > 0 else 0
 
-            # Κατασκευή χωρίς κενά στην αρχή γραμμής
             card_html = (
                 '<div class="goal-card-box">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">'
-                f'<h3 style="margin:0; color:#38bdf8; font-weight:800;">🎯 Μήνας: {m_str}</h3>'
+                f'<h3 style="margin:0; color:#38bdf8; font-weight:800;">🎯 Μήνας: {html.escape(m_str)}</h3>'
                 f'</div>'
                 f'<div style="display:flex; justify-content:space-between; font-weight:700; font-size:0.92rem; margin-bottom:2px;">'
                 f'<span>➕ Στόχος Subs:</span><span>{t_subs:,}</span>'
@@ -1575,7 +1924,7 @@ with tabs[11]:
         for g in goals_list:
             row_g = (
                 f'<tr>'
-                f'<td style="font-weight:800; color:#38bdf8; font-size:1rem;">{g.get("month", "—")}</td>'
+                f'<td style="font-weight:800; color:#38bdf8; font-size:1rem;">{html.escape(str(g.get("month", "—")))}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#ffffff;">{fmt(g.get("subs", 0))}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#ffffff;">{fmt(g.get("views", 0))}</td>'
                 f'<td style="text-align:right; font-weight:800; color:#38bdf8;">{fmt(g.get("uploads", 0))}</td>'
@@ -1603,8 +1952,7 @@ with tabs[12]:
         p_body = st.text_area("Κείμενο Prompt", placeholder="Επικολλήστε το prompt εδώ...", height=120, label_visibility="collapsed")
         if st.form_submit_button("➕ Προσθήκη Prompt", use_container_width=True):
             if p_title and p_body:
-                if "prompts" not in st.session_state.db: st.session_state.db["prompts"] = []
-                st.session_state.db["prompts"].append({
+                st.session_state.db.setdefault("prompts", []).append({
                     "id": str(datetime.datetime.now().timestamp()), "title": p_title, "body": p_body, "date": str(datetime.date.today())
                 })
                 save_data(st.session_state.db)
@@ -1617,7 +1965,7 @@ with tabs[12]:
         for p in prompts:
             col_pr1, col_pr2 = st.columns([5.5, 1])
             with col_pr1:
-                st.markdown(f"<div class='prompt-card-box'><h4>{p['title']}</h4><p style='font-family:monospace; color:#38bdf8;'>{p['body']}</p><small style='color:#94a3b8;'>📅 {p.get('date', '')}</small></div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='prompt-card-box'><h4>{html.escape(p['title'])}</h4><p style='font-family:monospace; color:#38bdf8;'>{html.escape(p['body'])}</p><small style='color:#94a3b8;'>📅 {html.escape(p.get('date', ''))}</small></div>", unsafe_allow_html=True)
             with col_pr2:
                 if st.button("🗑️ Διαγραφή", key=f"del_pr_{p['id']}", type="primary"):
                     st.session_state.db["prompts"] = [x for x in prompts if x["id"] != p["id"]]
@@ -1642,16 +1990,16 @@ with tabs[13]:
 with tabs[14]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>📝 YouTube Transcript Extractor</h3>", unsafe_allow_html=True)
     st.markdown("<p style='color:#cbd5e1;'>Εξάγετε άμεσα όλους τους υποτίτλους / ομιλία από οποιοδήποτε βίντεο YouTube (Ελληνικά ή Αγγλικά) για δημιουργία περιλήψεων, άρθρων ή scripts.</p>", unsafe_allow_html=True)
-    
+
     if not TRANSCRIPT_AVAILABLE:
         st.warning("⚠️ Προσθέστε στο `requirements.txt` το `youtube-transcript-api` για να ενεργοποιηθεί η ανάκτηση υποτίτλων.")
     else:
         video_input = st.text_input("🔗 Εισαγωγή YouTube Video URL ή Video ID:", placeholder="π.χ. https://www.youtube.com/watch?v=dQw4w9WgXcQ ή απλό ID")
-        
-        c_tr1, c_tr2 = st.columns([1.5, 4])
+
+        c_tr1, _ = st.columns([1.5, 4])
         with c_tr1:
             fetch_tr_btn = st.button("🎙️ Ανάκτηση Υποτίτλων", use_container_width=True)
-        
+
         if fetch_tr_btn:
             if video_input:
                 vid_id = extract_video_id(video_input)
@@ -1659,10 +2007,10 @@ with tabs[14]:
                     with st.spinner("⏳ Ανάκτηση υποτίτλων από το YouTube..."):
                         transcript_data = fetch_transcript_safe(vid_id)
                         full_text = format_transcript_text(transcript_data)
-                        
+
                         words_count = len(full_text.split())
                         reading_time = max(1, round(words_count / 200))
-                        
+
                         st.session_state.last_transcript = full_text
                         st.session_state.last_tr_meta = {"words": words_count, "time": reading_time, "vid": vid_id}
                         st.success(f"✅ Οι υπότιτλοι ανακτήθηκαν επιτυχώς ({words_count:,} λέξεις • ~{reading_time} λεπτά ανάγνωση)!")
@@ -1674,10 +2022,10 @@ with tabs[14]:
         if "last_transcript" in st.session_state and st.session_state.last_transcript:
             tr_text = st.session_state.last_transcript
             meta = st.session_state.get("last_tr_meta", {})
-            
+
             st.markdown("---")
             st.text_area("📄 Πλήρες Κείμενο Υποτίτλων (Full Transcript):", tr_text, height=320)
-            
+
             c_d1, c_d2 = st.columns(2)
             with c_d1:
                 st.download_button(
@@ -1691,3 +2039,142 @@ with tabs[14]:
                 with st.expander("🤖 Δημιουργία AI Prompt για Περίληψη"):
                     ai_prompt = f"Παρακαλώ διάβασε το παρακάτω transcript από βίντεο YouTube και δώσε μου:\n1. Σύντομη περίληψη 3 προτάσεων\n2. Τα 5 σημαντικότερα βασικά συμπεράσματα (bullet points)\n3. 3 ιδέες για τίτλους YouTube βίντεο με βάση το περιεχόμενο\n\nTranscript:\n\"\"\"\n{tr_text[:3000]}...\n\"\"\""
                     st.code(ai_prompt, language="text")
+
+# ------------------------------------------
+# 16. COMPETITOR NEW UPLOADS MONITOR (UU... / playlistItems.list)
+# ------------------------------------------
+with tabs[15]:
+    st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🚨 Παρακολούθηση Νέων Βίντεο Ανταγωνιστών</h3>", unsafe_allow_html=True)
+    st.markdown("<p style='color:#cbd5e1;'>Τραβάει το Uploads Playlist (<code>UC → UU</code>) με <code>playlistItems.list</code> (μόλις 1 API unit/κανάλι) και συγκρίνει με το τελευταίο αποθηκευμένο <code>videoId</code> & <code>publishedAt</code>.</p>", unsafe_allow_html=True)
+
+    comps_gr = st.session_state.db.get("competitors_gr", [])
+    comps_intl = st.session_state.db.get("competitors_intl", [])
+
+    col_m1, col_m2, col_m3, col_m4 = st.columns([1.6, 1.3, 1.3, 1.8])
+    with col_m1:
+        scan_scope = st.selectbox("🎯 Κανάλια για έλεγχο:", ["Όλους (GR + Intl)", "Μόνο Έλληνες (GR)", "Μόνο Ξένους (Intl)"], key="scan_scope")
+    with col_m2:
+        max_res = st.selectbox("🔢 Πρόσφατα/κανάλι:", [3, 5, 10], index=1, key="scan_max_res")
+    with col_m3:
+        st.write(""); st.write("")
+        if st.button("🔍 Έλεγχος Τώρα", use_container_width=True, key="btn_scan_uploads"):
+            targets = []
+            if "Όλους" in scan_scope or "GR" in scan_scope:
+                targets.extend(comps_gr)
+            if "Όλους" in scan_scope or "Intl" in scan_scope:
+                targets.extend(comps_intl)
+            with st.spinner("⏳ Έλεγχος uploads playlists..."):
+                found_new = scan_competitors_uploads(YOUTUBE_API_KEY, targets, max_results=max_res)
+                save_data(st.session_state.db)
+                if found_new > 0:
+                    st.success(f"🚨 Εντοπίστηκαν {found_new} ΝΕΑ βίντεο!")
+                else:
+                    st.info("✅ Ολοκληρώθηκε ο έλεγχος — δεν υπάρχουν νέα βίντεο από τον τελευταίο έλεγχο.")
+                st.rerun()
+    with col_m4:
+        st.write(""); st.write("")
+        if st.button("✅ Σήμανση Όλων ως Αναγνωσμένα", use_container_width=True, key="btn_mark_seen"):
+            mark_all_videos_as_seen(comps_gr)
+            mark_all_videos_as_seen(comps_intl)
+            save_data(st.session_state.db)
+            st.success("✅ Όλα τα βίντεο σημειώθηκαν ως αναγνωσμένα!")
+            st.rerun()
+
+    # Συγκέντρωση όλων των αποθηκευμένων uploads
+    all_feed = []
+    for c in comps_gr:
+        for v in c.get("latest_videos", []):
+            all_feed.append({**v, "channel": c["name"], "group": "🇬🇷 GR"})
+    for c in comps_intl:
+        for v in c.get("latest_videos", []):
+            all_feed.append({**v, "channel": c["name"], "group": "🌐 Intl"})
+
+    new_only_count = sum(1 for v in all_feed if v.get("is_new"))
+    top_vph = max((v.get("viewsPerHour", 0.0) for v in all_feed), default=0.0)
+
+    c_f1, c_f2, c_f3 = st.columns(3)
+    with c_f1:
+        st.metric("🚨 Νέα / Αδιάβαστα Βίντεο", new_only_count)
+    with c_f2:
+        st.metric("🎞️ Σύνολο Πρόσφατων στη Βάση", len(all_feed))
+    with c_f3:
+        st.metric("🔥 Μέγιστη Ταχύτητα (Views/ώρα)", f"{top_vph:,.1f}".replace(",", "."))
+
+    col_ff1, col_ff2, col_ff3 = st.columns([2, 1.5, 1.5])
+    with col_ff1:
+        filter_feed = st.radio("Φίλτρο Κατάστασης:", ["Όλα", "Μόνο 🆕 ΝΕΑ", "Μόνο Long-Form", "Μόνο Shorts"], horizontal=True, key="feed_filter")
+    with col_ff2:
+        filter_group = st.selectbox("Ομάδα:", ["Όλοι", "🇬🇷 GR", "🌐 Intl"], key="feed_group_filter")
+    with col_ff3:
+        sort_feed = st.selectbox("Ταξινόμηση:", ["Πιο Πρόσφατα", "Views/Ώρα 🔥", "Συνολικά Views"], key="feed_sort")
+
+    display_feed = list(all_feed)
+    if filter_feed == "Μόνο 🆕 ΝΕΑ":
+        display_feed = [v for v in display_feed if v.get("is_new")]
+    elif filter_feed == "Μόνο Long-Form":
+        display_feed = [v for v in display_feed if not v.get("isShort")]
+    elif filter_feed == "Μόνο Shorts":
+        display_feed = [v for v in display_feed if v.get("isShort")]
+
+    if filter_group != "Όλοι":
+        display_feed = [v for v in display_feed if v.get("group") == filter_group]
+
+    if sort_feed == "Πιο Πρόσφατα":
+        display_feed.sort(key=lambda x: parse_yt_date(x.get("publishedAt", "")), reverse=True)
+    elif "Views/Ώρα" in sort_feed:
+        display_feed.sort(key=lambda x: x.get("viewsPerHour", 0.0), reverse=True)
+    else:
+        display_feed.sort(key=lambda x: x.get("views", 0), reverse=True)
+
+    if display_feed:
+        st.markdown("---")
+        for idx, v in enumerate(display_feed[:50]):
+            vid_id = v["videoId"]
+            yt_url = f"https://www.youtube.com/watch?v={vid_id}"
+            pub_clean = v.get("publishedAt", "")[:16].replace("T", " ")
+            new_badge = '<span style="background:#ef4444; color:#fff; padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.75rem; margin-right:6px;">🆕 ΝΕΟ</span>' if v.get("is_new") else ""
+            fmt_badge = '<span style="background:rgba(244,63,94,0.25); color:#fda4af; border:1px solid rgba(244,63,94,0.4); padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.75rem; margin-right:6px;">📱 Short</span>' if v.get("isShort") else '<span style="background:rgba(59,130,246,0.25); color:#93c5fd; border:1px solid rgba(59,130,246,0.4); padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.75rem; margin-right:6px;">🎬 Long</span>'
+            vph = v.get("viewsPerHour", 0.0)
+            viral_badge = f'<span style="background:rgba(249,115,22,0.25); color:#fb923c; padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.8rem;">🔥 {vph} views/ώρα</span>'
+
+            col_th, col_info, col_act = st.columns([1.2, 3.8, 1.3])
+            with col_th:
+                if v.get("thumbnail"):
+                    st.image(v["thumbnail"], use_container_width=True)
+            with col_info:
+                st.markdown(
+                    f"{new_badge}{fmt_badge}"
+                    f"<span style='color:#38bdf8; font-weight:800;'>{html.escape(v['group'])} {html.escape(v['channel'])}</span> • "
+                    f"<span style='color:#94a3b8; font-size:0.85rem;'>🕒 {time_ago_gr(v.get('publishedAt'))} ({pub_clean} UTC) • ⏱️ {html.escape(str(v.get('duration', '—')))}</span><br>"
+                    f"<a href='{yt_url}' target='_blank' style='color:#ffffff; font-weight:800; font-size:1.05rem; text-decoration:none;'>{html.escape(v['title'])} ↗</a><br>"
+                    f"<span style='color:#10b981; font-weight:700;'>👁️ {fmt(v.get('views', 0))} views</span> &nbsp;|&nbsp; "
+                    f"{viral_badge} &nbsp;|&nbsp; "
+                    f"<span style='color:#facc15; font-weight:700;'>👍 {fmt(v.get('likes', 0))}</span> &nbsp;|&nbsp; "
+                    f"<span style='color:#cbd5e1; font-weight:700;'>💬 {fmt(v.get('comments', 0))}</span>",
+                    unsafe_allow_html=True
+                )
+            with col_act:
+                if st.button("💡 Στις Ιδέες", key=f"feed_idea_{vid_id}_{idx}", use_container_width=True):
+                    st.session_state.db.setdefault("ideas", []).append({
+                        "id": str(datetime.datetime.now().timestamp()),
+                        "text": f"[Έμπνευση από {v['channel']}] {v['title']} ({yt_url})",
+                        "tags": ["competitor", v["channel"]],
+                        "date": str(datetime.date.today())
+                    })
+                    save_data(st.session_state.db)
+                    st.toast("✅ Προστέθηκε στις Ιδέες!")
+                if st.button("📝 Transcript", key=f"feed_tr_{vid_id}_{idx}", use_container_width=True):
+                    if TRANSCRIPT_AVAILABLE:
+                        try:
+                            tr_data = fetch_transcript_safe(vid_id)
+                            tr_txt = format_transcript_text(tr_data)
+                            st.session_state.last_transcript = tr_txt
+                            st.session_state.last_tr_meta = {"words": len(tr_txt.split()), "time": max(1, round(len(tr_txt.split())/200)), "vid": vid_id}
+                            st.toast("✅ Το Transcript φορτώθηκε στην καρτέλα Transcript Extractor!")
+                        except Exception as e:
+                            st.toast(f"❌ {e}")
+                    else:
+                        st.toast("⚠️ Λείπει η βιβλιοθήκη youtube-transcript-api")
+            st.markdown("<hr style='border-color:rgba(255,255,255,0.08); margin:8px 0;'>", unsafe_allow_html=True)
+    else:
+        st.info("ℹ️ Πάτησε **🔍 Έλεγχος Τώρα** για να φορτώσεις τα τελευταία βίντεο των ανταγωνιστών.")

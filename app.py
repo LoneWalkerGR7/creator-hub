@@ -160,19 +160,19 @@ def rank_badge(rank, is_my=True):
     if not rank or str(rank).strip() in ["", "0", "—", "-", "None"]:
         return '<span style="color:#94a3b8;">—</span>'
     r_str = str(rank).strip()
-    if not r_str.startswith("#"):
+    if not r_str.startswith("#") and not r_str.startswith(">"):
         r_str = f"#{r_str}"
     bg, color = ("rgba(16, 185, 129, 0.25)", "#10b981") if is_my else ("rgba(59, 130, 246, 0.25)", "#60a5fa")
     emoji = "🟢" if is_my else "🔵"
-    return f'<span style="background:{bg}; color:{color}; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid {color}50;">{emoji} {r_str}</span>'
+    return f'<span style="background:{bg}; color:{color}; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid {color}50;">{emoji} {html.escape(r_str)}</span>'
 
 def google_rank_badge(rank):
     if not rank or str(rank).strip() in ["", "0", "—", "-", "None"]:
         return '<span style="color:#94a3b8;">—</span>'
     r_str = str(rank).strip()
-    if not r_str.startswith("#"):
+    if not r_str.startswith("#") and not r_str.startswith(">"):
         r_str = f"#{r_str}"
-    return f'<span style="background:rgba(249, 115, 22, 0.25); color:#fb923c; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid rgba(249, 115, 22, 0.5);">🟠 {r_str}</span>'
+    return f'<span style="background:rgba(249, 115, 22, 0.25); color:#fb923c; padding:3px 9px; border-radius:12px; font-weight:800; border:1px solid rgba(249, 115, 22, 0.5);">🟠 {html.escape(r_str)}</span>'
 
 def sort_channels(channels, sort_by, sort_dir):
     is_desc = "Φθίνουσα" in sort_dir
@@ -198,7 +198,6 @@ def parse_yt_date(iso_str):
         return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 def parse_iso8601_duration(dur_str):
-    """Επιστρέφει (formatted_str, total_seconds, is_short)."""
     if not dur_str:
         return "—", 0, False
     match = re.match(r'^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$', dur_str)
@@ -208,10 +207,7 @@ def parse_iso8601_duration(dur_str):
     m = int(match.group(2) or 0)
     s = int(match.group(3) or 0)
     total_sec = h * 3600 + m * 60 + s
-    if h > 0:
-        formatted = f"{h}:{m:02d}:{s:02d}"
-    else:
-        formatted = f"{m:02d}:{s:02d}"
+    formatted = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
     is_short = 0 < total_sec <= 60
     return formatted, total_sec, is_short
 
@@ -586,7 +582,6 @@ def fetch_youtube_analytics_for_videos(creds, video_ids):
     return out
 
 def fetch_traffic_sources_for_videos(creds, analytics_items, progress_bar=None):
-    """Τραβάει τις Top 3 πηγές επισκεψιμότητας (ώρες & %) ανά βίντεο via OAuth."""
     if not creds or not analytics_items:
         return 0
     yt_analytics = build("youtubeAnalytics", "v2", credentials=creds)
@@ -656,14 +651,12 @@ def _clean_num_str(val):
     s = str(val).strip()
     if s in ["", "-", "—", "–", "nan", "None"]:
         return None
-    s = s.replace("%", "").replace("\u00a0", "").replace(" ", "")
-    return s
+    return s.replace("%", "").replace("\u00a0", "").replace(" ", "")
 
 def _parse_csv_float(val):
     s = _clean_num_str(val)
     if not s:
         return None
-    # Αν έχει κόμμα δεκαδικό (π.χ. 5,7) και καθόλου τελεία
     if "," in s and "." not in s:
         s = s.replace(",", ".")
     elif "," in s and "." in s:
@@ -688,7 +681,6 @@ def _parse_csv_int(val):
         return None
 
 def import_yt_studio_csv_or_zip(uploaded_file, db):
-    """Διαβάζει CSV ή ZIP από YouTube Studio (Advanced Mode) και ενημερώνει CTR (%) & Μον. Θεατές."""
     raw_bytes = uploaded_file.read()
     csv_bytes = None
 
@@ -733,8 +725,7 @@ def import_yt_studio_csv_or_zip(uploaded_file, db):
 
     if not ctr_col and not uniq_col:
         raise Exception(
-            "Δεν βρέθηκαν στήλες 'CTR' ή 'Μοναδικοί θεατές' στο CSV. "
-            "Στο YouTube Studio -> Προχωρημένη λειτουργία, πατήστε το '+' για να προσθέσετε αυτές τις 2 στήλες πριν την εξαγωγή!"
+            "Δεν βρέθηκαν στήλες CTR ('Αναλογία κλικ...') ή 'Μοναδικοί θεατές' στο CSV."
         )
 
     analytics_list = db.get("analytics", [])
@@ -825,6 +816,320 @@ def merge_synced_videos_into_analytics(db, data_api_videos, analytics_map=None):
 
     db["analytics"] = existing
     return added, updated
+
+# ==========================================
+# KEYWORDS INTELLIGENCE HELPERS (CSV + VIDEO TAGS + AUTOCOMPLETE + RANK)
+# ==========================================
+def _volume_label_from_monthly(monthly_val):
+    if monthly_val >= 50000:
+        return "Πολύ Υψηλός"
+    if monthly_val >= 10000:
+        return "Υψηλός"
+    if monthly_val >= 1000:
+        return "Μέτριος"
+    if monthly_val > 0:
+        return "Χαμηλός"
+    return "Μέτριος"
+
+def _normalize_competition_gr(raw_val):
+    if raw_val is None or (isinstance(raw_val, float) and pd.isna(raw_val)):
+        return None
+    s = str(raw_val).strip().lower()
+    if s in ["", "-", "—", "nan", "none"]:
+        return None
+    if any(w in s for w in ["very low", "πολύ χαμηλ"]):
+        return "Πολύ Χαμηλός"
+    if any(w in s for w in ["very high", "πολύ υψηλ"]):
+        return "Πολύ Υψηλός"
+    if any(w in s for w in ["low", "χαμηλ"]):
+        return "Χαμηλός"
+    if any(w in s for w in ["medium", "μέτρι", "μεσαί"]):
+        return "Μέτριος"
+    if any(w in s for w in ["high", "υψηλ"]):
+        return "Υψηλός"
+    return str(raw_val).strip()
+
+def _read_flexible_csv_bytes(raw_bytes):
+    """Διαβάζει UTF-8, UTF-16 (Google Keyword Planner), CP1253, με comma, tab ή semicolon, βρίσκοντας αυτόματα τη γραμμή κεφαλίδας."""
+    encodings = ["utf-8-sig", "utf-16", "utf-16-le", "utf-8", "cp1253", "latin1"]
+    seps = [None, ",", "\t", ";"]
+    header_hints = ["keyword", "λέξη-κλειδί", "λεξη-κλειδι", "tag", "traffic source", "πηγή επισκεψιμότητας", "search term", "όρος αναζήτησης"]
+
+    for enc in encodings:
+        try:
+            text = raw_bytes.decode(enc)
+        except Exception:
+            continue
+        lines = text.splitlines()
+        if not lines:
+            continue
+        header_idx = 0
+        for idx, ln in enumerate(lines[:15]):
+            ln_low = ln.lower()
+            if any(h in ln_low for h in header_hints):
+                header_idx = idx
+                break
+        sub_text = "\n".join(lines[header_idx:])
+        for sep in seps:
+            try:
+                kwargs = {"sep": sep, "engine": "python"} if sep is None else {"sep": sep}
+                df = pd.read_csv(io.StringIO(sub_text), **kwargs)
+                if df is not None and len(df.columns) >= 1 and not df.empty:
+                    # Βεβαιωνόμαστε ότι αν είχε tab/semicolon δεν βγήκε 1 ενιαία στήλη με \t
+                    if len(df.columns) == 1 and ("\t" in df.columns[0] or ";" in df.columns[0]):
+                        continue
+                    return df
+            except Exception:
+                continue
+    raise Exception("Δεν ήταν δυνατή η ανάγνωση του CSV/TSV. Ελέγξτε τη μορφή του αρχείου.")
+
+def import_keywords_csv_or_zip(uploaded_file, db):
+    raw_bytes = uploaded_file.read()
+    csv_bytes = None
+
+    if uploaded_file.name.lower().endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            names = zf.namelist()
+            target_name = None
+            for n in names:
+                nl = n.lower()
+                if nl.endswith(".csv") and ("table data" in nl or "δεδομένα πίνακα" in nl):
+                    target_name = n
+                    break
+            if not target_name:
+                for n in names:
+                    nl = n.lower()
+                    if nl.endswith(".csv") and "chart" not in nl and "totals" not in nl and "σύνολα" not in nl:
+                        target_name = n
+                        break
+            if not target_name:
+                raise Exception("Δεν βρέθηκε αρχείο CSV μέσα στο ZIP.")
+            csv_bytes = zf.read(target_name)
+    else:
+        csv_bytes = raw_bytes
+
+    df = _read_flexible_csv_bytes(csv_bytes)
+    cols = [str(c).strip() for c in df.columns]
+    df.columns = cols
+
+    def find_col(patterns):
+        for pat in patterns:
+            for c in cols:
+                if pat in c.lower():
+                    return c
+        return None
+
+    tag_col = find_col([
+        "tag", "keyword", "λέξη-κλειδί", "λεξη-κλειδι",
+        "search term", "όρος αναζήτησης", "traffic source", "πηγή επισκεψιμότητας"
+    ])
+    if not tag_col:
+        tag_col = cols[0]
+
+    monthly_col = find_col(["avg. monthly searches", "μέσες μηνιαίες αναζητήσεις", "μηνιαίες αναζητήσεις", "monthly", "search volume", "volume"])
+    score_col = find_col(["overall score", "score", "σκορ"])
+    my_rank_col = find_col(["youtube rank", "θέση youtube", "my_rank"])
+    google_rank_col = find_col(["google rank", "θέση google", "google_rank"])
+    tb_rank_col = find_col(["tubebuddy", "tb_rank"])
+    comp_col = find_col(["competition", "ανταγωνισμός", "ανταγωνισμος"])
+    opt_col = find_col(["optimization", "βελτιστοποίηση"])
+    target_col = find_col(["target", "βίντεο"])
+    prio_col = find_col(["priority", "προτεραιότητα"])
+    status_col = find_col(["status", "κατάσταση"])
+    views_col = find_col(["προβολές", "views"])
+
+    existing = db.setdefault("keywords", [])
+    by_tag = {str(k.get("tag", "")).strip().lower(): k for k in existing}
+    added, updated = 0, 0
+    now_iso = datetime.date.today().isoformat()
+
+    for _, row in df.iterrows():
+        raw_tag = row.get(tag_col)
+        if raw_tag is None or (isinstance(raw_tag, float) and pd.isna(raw_tag)):
+            continue
+        tag_str = str(raw_tag).strip()
+        if tag_str.lower() in ["", "total", "σύνολο", "nan", "none", "άλλα", "other"]:
+            continue
+
+        key = tag_str.lower()
+        monthly_val = _parse_csv_int(row.get(monthly_col)) if monthly_col else None
+        score_val = _parse_csv_int(row.get(score_col)) if score_col else None
+        comp_val = _normalize_competition_gr(row.get(comp_col)) if comp_col else None
+
+        def clean_str_cell(col_name):
+            if not col_name:
+                return None
+            v = row.get(col_name)
+            if v is None or (isinstance(v, float) and pd.isna(v)):
+                return None
+            s = str(v).strip()
+            return None if s.lower() in ["", "nan", "none", "-", "—"] else s
+
+        my_r = clean_str_cell(my_rank_col)
+        g_r = clean_str_cell(google_rank_col)
+        tb_r = clean_str_cell(tb_rank_col)
+        opt_v = clean_str_cell(opt_col)
+        tgt_v = clean_str_cell(target_col)
+        prio_v = clean_str_cell(prio_col)
+        stat_v = clean_str_cell(status_col)
+        if not tgt_v and views_col:
+            vw = _parse_csv_int(row.get(views_col))
+            if vw and vw > 0:
+                tgt_v = f"YouTube Search ({fmt(vw)} views)"
+
+        if key in by_tag:
+            item = by_tag[key]
+            if monthly_val is not None and monthly_val > 0:
+                item["monthly"] = monthly_val
+                item["volume"] = _volume_label_from_monthly(monthly_val)
+            if score_val is not None and 0 < score_val <= 100:
+                item["score"] = score_val
+            if comp_val:
+                item["competition"] = comp_val
+            if my_r:
+                item["my_rank"] = my_r
+            if g_r:
+                item["google_rank"] = g_r
+            if tb_r:
+                item["tb_rank"] = tb_r
+            if opt_v:
+                item["optimization"] = opt_v
+            if tgt_v and item.get("target", "—") == "—":
+                item["target"] = tgt_v
+            if prio_v:
+                item["priority"] = prio_v
+            if stat_v:
+                item["status"] = stat_v
+            updated += 1
+        else:
+            m_final = monthly_val if (monthly_val is not None and monthly_val > 0) else 0
+            new_kw = {
+                "id": str(datetime.datetime.now().timestamp()) + f"_{added}",
+                "tag": tag_str,
+                "target": tgt_v or "—",
+                "my_rank": my_r or "—",
+                "google_rank": g_r or "—",
+                "tb_rank": tb_r or "—",
+                "monthly": m_final,
+                "score": score_val if (score_val is not None and 0 <= score_val <= 100) else 0,
+                "volume": _volume_label_from_monthly(m_final) if m_final > 0 else "Μέτριος",
+                "competition": comp_val or "Μέτριος",
+                "optimization": opt_v or "Καλή (70-89%)",
+                "priority": prio_v or "Μεσαία",
+                "status": stat_v or "Νέα",
+                "date": now_iso
+            }
+            existing.append(new_kw)
+            by_tag[key] = new_kw
+            added += 1
+
+    return added, updated
+
+def fetch_my_video_tags_into_keywords(api_key, db):
+    """Τραβάει όλα τα tags από τα βίντεο του καναλιού σου (~3 API units) και τα περνάει στα Keywords."""
+    analytics_list = db.get("analytics", [])
+    vid_ids = [a.get("videoId") for a in analytics_list if a.get("videoId")]
+    if not vid_ids:
+        fetched_vids, _ = fetch_all_my_videos_3step(api_key, db.get("my_channel", {}))
+        vid_ids = [v["videoId"] for v in fetched_vids]
+
+    unique_ids = list(dict.fromkeys(vid_ids))
+    if not unique_ids:
+        return 0, 0
+
+    tag_best_video = {}  # tag_lower -> (tag_display, best_title, best_views)
+    for i in range(0, len(unique_ids), 50):
+        batch = unique_ids[i:i+50]
+        url = (
+            f"https://www.googleapis.com/youtube/v3/videos"
+            f"?part=snippet,statistics&id={','.join(batch)}&key={api_key}"
+        )
+        res = requests.get(url, timeout=15).json()
+        for item in res.get("items", []):
+            snip = item.get("snippet", {})
+            v_title = snip.get("title", "—")
+            v_views = int(item.get("statistics", {}).get("viewCount", 0))
+            for raw_t in snip.get("tags", []) or []:
+                t_clean = str(raw_t).strip()
+                if not t_clean:
+                    continue
+                t_low = t_clean.lower()
+                prev = tag_best_video.get(t_low)
+                if not prev or v_views > prev[2]:
+                    tag_best_video[t_low] = (t_clean, v_title, v_views)
+
+    existing = db.setdefault("keywords", [])
+    by_tag = {str(k.get("tag", "")).strip().lower(): k for k in existing}
+    added, updated = 0, 0
+    now_iso = datetime.date.today().isoformat()
+
+    for t_low, (t_disp, best_title, _) in tag_best_video.items():
+        if t_low in by_tag:
+            if by_tag[t_low].get("target", "—") == "—":
+                by_tag[t_low]["target"] = best_title
+                updated += 1
+        else:
+            new_kw = {
+                "id": str(datetime.datetime.now().timestamp()) + f"_tg_{added}",
+                "tag": t_disp,
+                "target": best_title,
+                "my_rank": "—",
+                "google_rank": "—",
+                "tb_rank": "—",
+                "monthly": 0,
+                "score": 0,
+                "volume": "Μέτριος",
+                "competition": "Μέτριος",
+                "optimization": "Καλή (70-89%)",
+                "priority": "Μεσαία",
+                "status": "Σε χρήση",
+                "date": now_iso
+            }
+            existing.append(new_kw)
+            by_tag[t_low] = new_kw
+            added += 1
+
+    return added, updated
+
+def fetch_youtube_autocomplete(query):
+    if not query or not query.strip():
+        return []
+    url = f"https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=el&gl=GR&q={urllib.parse.quote(query.strip())}"
+    try:
+        res = requests.get(url, timeout=8).json()
+        if isinstance(res, list) and len(res) >= 2 and isinstance(res[1], list):
+            return [str(s) for s in res[1]]
+    except Exception:
+        pass
+    return []
+
+def check_youtube_ranks(api_key, my_channel_id, kw_items):
+    """Ελέγχει τη θέση (#1-#50) του καναλιού σου στο YouTube Search (έως 15 keywords ανά κλικ)."""
+    checked = 0
+    for kw in kw_items[:15]:
+        tag = kw.get("tag", "").strip()
+        if not tag:
+            continue
+        url = (
+            f"https://www.googleapis.com/youtube/v3/search"
+            f"?part=snippet&type=video&q={urllib.parse.quote(tag)}"
+            f"&maxResults=50&regionCode=GR&key={api_key}"
+        )
+        try:
+            res = requests.get(url, timeout=12).json()
+            if "error" in res:
+                raise Exception(res["error"].get("message", "Search API Error"))
+            found_pos = None
+            for idx, item in enumerate(res.get("items", [])):
+                if item.get("snippet", {}).get("channelId") == my_channel_id:
+                    found_pos = idx + 1
+                    break
+            kw["my_rank"] = f"#{found_pos}" if found_pos else ">50"
+            checked += 1
+        except Exception as e:
+            st.error(f"Σφάλμα ελέγχου rank για '{tag}': {e}")
+            break
+    return checked
 
 def extract_video_id(url_or_id):
     if not url_or_id:
@@ -1139,7 +1444,7 @@ input, textarea, select, [data-baseweb="select"] {
 [data-testid="stExpander"] summary * { color: #38bdf8 !important; font-weight: 800 !important; font-size: 1rem !important; }
 [data-testid="stExpander"] div[data-testid="stExpanderDetails"] { background-color: #151c2c !important; color: #ffffff !important; padding: 14px !important; }
 
-div.stButton > button, button[kind="secondary"], .stButton button, [data-testid="stLinkButton"] a {
+div.stButton > button, button[kind="secondary"], .stButton button, [data-testid="stLinkButton"] a, [data-testid="stDownloadButton"] button {
     background-color: #1e293b !important;
     color: #ffffff !important;
     border: 1px solid rgba(255, 255, 255, 0.25) !important;
@@ -1147,7 +1452,7 @@ div.stButton > button, button[kind="secondary"], .stButton button, [data-testid=
     font-weight: 800 !important;
     transition: all 0.2s ease !important;
 }
-div.stButton > button:hover, [data-testid="stLinkButton"] a:hover { background-color: #334155 !important; border-color: #38bdf8 !important; color: #38bdf8 !important; }
+div.stButton > button:hover, [data-testid="stLinkButton"] a:hover, [data-testid="stDownloadButton"] button:hover { background-color: #334155 !important; border-color: #38bdf8 !important; color: #38bdf8 !important; }
 button[kind="primary"] { background-color: #dc2626 !important; border-color: #ef4444 !important; color: #ffffff !important; font-weight: 800 !important; }
 .stForm button { background-color: #16a34a !important; border: 1px solid #22c55e !important; color: #ffffff !important; font-weight: 800 !important; border-radius: 10px !important; padding: 10px 20px !important; }
 
@@ -1856,7 +2161,7 @@ with tabs[7]:
     st.markdown(table_intl_html, unsafe_allow_html=True)
 
 # ------------------------------------------
-# 9. ANALYTICS & VIDEO HISTORY (AUTO SYNC + TRAFFIC SOURCES + STUDIO CSV IMPORT)
+# 9. ANALYTICS & VIDEO HISTORY
 # ------------------------------------------
 with tabs[8]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>📈 Analytics & Video History</h3>", unsafe_allow_html=True)
@@ -1865,7 +2170,6 @@ with tabs[8]:
     oauth_refresh = st.session_state.db.get("google_refresh_token")
     oauth_client_cfg = get_oauth_client_config(st.session_state.db)
 
-    # --- ΜΠΑΡΑ ΑΥΤΟΜΑΤΟΥ ΣΥΓΧΡΟΝΙΣΜΟΥ & ΠΗΓΩΝ ---
     col_sync_main, col_sync_src, col_sync_oauth = st.columns([1.4, 1.4, 1.6])
     with col_sync_main:
         if st.button("🔄 Sync Όλων των Βίντεο & Stats (Auto)", key="btn_sync_all_my_vids", use_container_width=True):
@@ -1956,12 +2260,11 @@ with tabs[8]:
                         save_data(st.session_state.db)
                         st.rerun()
 
-    # --- IMPORT CSV / ZIP ΑΠΟ YOUTUBE STUDIO (ΓΙΑ CTR % & ΜΟΝ. ΘΕΑΤΕΣ) ---
     with st.expander("📥 Import CTR (%) & Μοναδικών Θεατών (CSV ή ZIP από YouTube Studio)"):
         st.markdown(
-            "1. Στο **YouTube Studio** πήγαινε **Analytics $\\rightarrow$ Προχωρημένη λειτουργία (Advanced Mode)**.<br>"
-            "2. Σιγουρέψου ότι στον πίνακα φαίνονται οι στήλες **Ποσοστό κλικ εμφανίσεων (%)** και **Μοναδικοί θεατές** (αν λείπει κάποια, πάτα το **+** δεξιά στον πίνακα).<br>"
-            "3. Πάτα **Εξαγωγή (Export $\\rightarrow$ CSV)** πάνω δεξιά και ρίξε εδώ το `.zip` (ή το `Table data.csv` / `Δεδομένα πίνακα.csv`).",
+            "1. Στο **YouTube Studio** πήγαινε **Analytics $\\rightarrow$ Σύνθετη λειτουργία**.<br>"
+            "2. Σιγουρέψου ότι στον πίνακα φαίνονται οι στήλες **Αναλογία κλικ προς αριθμό εμφανίσεων μικρογραφίας** και/ή **Μοναδικοί θεατές**.<br>"
+            "3. Πάτα **Εξαγωγή (CSV)** πάνω δεξιά και ρίξε εδώ το `.zip` (ή το `.csv`).",
             unsafe_allow_html=True
         )
         studio_file = st.file_uploader("⬆️ Ανέβασε CSV ή ZIP από YouTube Studio:", type=["csv", "zip"], key="yt_studio_csv_up")
@@ -2178,25 +2481,134 @@ with tabs[8]:
         st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν βρέθηκαν στατιστικά βίντεο. Πάτησε <b>🔄 Sync Όλων των Βίντεο & Stats (Auto)</b> παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
-# 10. KEYWORDS & TAG SCORE INTELLIGENCE
+# 10. KEYWORDS & TAG SCORE INTELLIGENCE (IMPORT CSV + AUTO TAGS + AUTOCOMPLETE + RANK)
 # ------------------------------------------
 with tabs[9]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🔑 YouTube Keywords & Tag Score Intelligence</h3>", unsafe_allow_html=True)
     keywords_list = st.session_state.db.get("keywords", [])
 
-    col_q1, col_q2, col_q3 = st.columns([2.5, 1.2, 1.2])
+    # --- ΓΡΗΓΟΡΗ ΕΡΕΥΝΑ + AUTOCOMPLETE ---
+    col_q1, col_q2, col_q3, col_q4 = st.columns([2.3, 1.0, 1.0, 1.2])
     with col_q1:
         quick_kw = st.text_input("🔎 Γρήγορη Έρευνα Tag / Keyword:", placeholder="π.χ. Spinning για Λαβράκια...")
     with col_q2:
         st.write(""); st.write("")
-        if st.button("🔴 YouTube Search", use_container_width=True):
-            if quick_kw:
-                st.markdown(f'<a href="https://www.youtube.com/results?search_query={urllib.parse.quote(quick_kw)}" target="_blank"><button style="width:100%; padding:10px; background:#ef4444; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο YouTube ↗</button></a>', unsafe_allow_html=True)
+        if quick_kw:
+            st.link_button("🔴 YouTube Search", f"https://www.youtube.com/results?search_query={urllib.parse.quote(quick_kw)}", use_container_width=True)
+        else:
+            st.button("🔴 YouTube Search", disabled=True, use_container_width=True, key="yt_s_dis")
     with col_q3:
         st.write(""); st.write("")
-        if st.button("📈 Google Trends", use_container_width=True):
+        if quick_kw:
+            st.link_button("📈 Google Trends", f"https://trends.google.com/trends/explore?q={urllib.parse.quote(quick_kw)}&geo=GR", use_container_width=True)
+        else:
+            st.button("📈 Google Trends", disabled=True, use_container_width=True, key="gt_dis")
+    with col_q4:
+        st.write(""); st.write("")
+        if st.button("💡 Autocomplete", use_container_width=True, key="btn_yt_auto"):
             if quick_kw:
-                st.markdown(f'<a href="https://trends.google.com/trends/explore?q={urllib.parse.quote(quick_kw)}&geo=GR" target="_blank"><button style="width:100%; padding:10px; background:#3b82f6; color:#fff; border-radius:8px; border:none; font-weight:700;">Άνοιγμα στο Trends ↗</button></a>', unsafe_allow_html=True)
+                sugg = fetch_youtube_autocomplete(quick_kw)
+                st.session_state.kw_autocomplete_res = sugg
+                if not sugg:
+                    st.toast("⚠️ Δεν βρέθηκαν προτάσεις.")
+            else:
+                st.toast("⚠️ Γράψε πρώτα μια λέξη-κλειδί αριστερά.")
+
+    if st.session_state.get("kw_autocomplete_res"):
+        with st.expander(f"💡 Προτάσεις Αναζήτησης YouTube για '{quick_kw}' (0 Quota)", expanded=True):
+            sugg_list = st.session_state.kw_autocomplete_res
+            sel_sugg = st.multiselect("Επίλεξε όσα θες να αποθηκευτούν:", sugg_list, default=sugg_list[:5], key="sel_auto_sugg")
+            col_au1, col_au2 = st.columns([1.5, 4])
+            with col_au1:
+                if st.button("➕ Αποθήκευση Επιλεγμένων", key="btn_save_sugg", use_container_width=True):
+                    existing_low = {str(k.get("tag", "")).strip().lower() for k in st.session_state.db.setdefault("keywords", [])}
+                    added_s = 0
+                    for sg in sel_sugg:
+                        if sg.strip().lower() not in existing_low:
+                            st.session_state.db["keywords"].append({
+                                "id": str(datetime.datetime.now().timestamp()) + f"_ac_{added_s}",
+                                "tag": sg.strip(), "target": "—", "my_rank": "—", "google_rank": "—",
+                                "tb_rank": "—", "monthly": 0, "score": 0, "volume": "Μέτριος",
+                                "competition": "Μέτριος", "optimization": "Καλή (70-89%)",
+                                "priority": "Μεσαία", "status": "Νέα", "date": str(datetime.date.today())
+                            })
+                            existing_low.add(sg.strip().lower())
+                            added_s += 1
+                    save_data(st.session_state.db)
+                    st.session_state.kw_autocomplete_res = []
+                    st.success(f"✅ Προστέθηκαν {added_s} νέα keywords!")
+                    st.rerun()
+            with col_au2:
+                if st.button("✖️ Κλείσιμο Προτάσεων", key="btn_close_sugg"):
+                    st.session_state.kw_autocomplete_res = []
+                    st.rerun()
+
+    # --- ΜΠΑΡΑ ΑΥΤΟΜΑΤΩΝ ΕΡΓΑΛΕΙΩΝ & IMPORT CSV ---
+    col_kw_t1, col_kw_t2, col_kw_t3 = st.columns([1.6, 1.5, 1.5])
+    with col_kw_t1:
+        if st.button("🔄 Εισαγωγή Tags από τα Βίντεό μου", key="btn_pull_my_tags", use_container_width=True):
+            try:
+                with st.spinner("⏳ Ανάκτηση tags από όλα τα βίντεό σου..."):
+                    add_t, upd_t = fetch_my_video_tags_into_keywords(YOUTUBE_API_KEY, st.session_state.db)
+                    save_data(st.session_state.db)
+                    st.success(f"✅ Εισήχθησαν {add_t} νέα tags (και ενημερώθηκαν {upd_t}) από τα βίντεό σου!")
+                    st.rerun()
+            except Exception as e:
+                st.error(f"❌ Σφάλμα: {e}")
+
+    with col_kw_t2:
+        if st.button("🔎 Έλεγχος 🟢 YouTube Rank (Top 15)", key="btn_check_kw_rank", use_container_width=True):
+            if not keywords_list:
+                st.warning("⚠️ Δεν υπάρχουν keywords για έλεγχο.")
+            else:
+                my_cid = st.session_state.db.get("my_channel", {}).get("resolvedId") or resolve_handle(
+                    YOUTUBE_API_KEY, st.session_state.db.get("my_channel", {}).get("handle", "")
+                )
+                if not my_cid:
+                    st.error("❌ Δεν βρέθηκε το Channel ID σου.")
+                else:
+                    # Προτεραιότητα σε όσα δεν έχουν ακόμα YouTube Rank
+                    to_check = [k for k in keywords_list if str(k.get("my_rank", "—")).strip() in ["", "—", "-"]]
+                    if not to_check:
+                        to_check = keywords_list
+                    with st.spinner("🔎 Έλεγχος θέσης στο YouTube Search (GR)..."):
+                        chk_n = check_youtube_ranks(YOUTUBE_API_KEY, my_cid, to_check)
+                        save_data(st.session_state.db)
+                        st.success(f"✅ Ελέγχθηκε η θέση στο YouTube για {chk_n} keywords!")
+                        st.rerun()
+
+    with col_kw_t3:
+        template_csv = (
+            "Tag,YouTube Rank,Google Rank,TubeBuddy #,Overall Score,Μηνιαίες Αναζητήσεις,Competition,Optimization,Target Βίντεο,Προτεραιότητα,Status\n"
+            "LRF,#3,#4,#79,73,98056,Χαμηλός,Εξαιρετική (90-100%),LRF: 3 Σιλικόνες...,Υψηλή,Ολοκληρώθηκε\n"
+        )
+        st.download_button(
+            label="⬇️ Template CSV (Excel)",
+            data=template_csv.encode("utf-8-sig"),
+            file_name="keywords_template.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
+
+    # --- IMPORT CSV / ZIP EXPANDER ---
+    with st.expander("📥 Import Keywords από CSV / ZIP (YouTube Studio • Google Keyword Planner • TubeBuddy / Excel)"):
+        st.markdown(
+            "Υποστηρίζει αυτόματα:<br>"
+            "• **YouTube Studio** (*Analytics $\\rightarrow$ Σύνθετη λειτουργία $\\rightarrow$ Πηγή: Αναζήτηση YouTube $\\rightarrow$ Εξαγωγή .csv / .zip*)<br>"
+            "• **Google Ads Keyword Planner** (*Download Keyword Ideas .csv* — φέρνει **Μηνιαίες Αναζητήσεις** & **Competition**)<br>"
+            "• **TubeBuddy / Excel** (*με βάση το Template CSV* — φέρνει **Score, Ranks, Optimization, Target**)",
+            unsafe_allow_html=True
+        )
+        kw_csv_file = st.file_uploader("⬆️ Ανέβασε αρχείο (.csv, .tsv ή .zip):", type=["csv", "tsv", "zip"], key="kw_csv_uploader")
+        if kw_csv_file is not None:
+            if st.button("✅ Εισαγωγή & Smart Merge Keywords", key="btn_import_kw_csv", use_container_width=True):
+                try:
+                    add_k, upd_k = import_keywords_csv_or_zip(kw_csv_file, st.session_state.db)
+                    save_data(st.session_state.db)
+                    st.success(f"✅ Ολοκληρώθηκε! Προστέθηκαν **{add_k}** νέα keywords & ενημερώθηκαν **{upd_k}** υπάρχοντα!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"❌ Σφάλμα Import CSV: {e}")
 
     col_k_add, col_k_edit, col_k_del = st.columns(3)
     with col_k_add:
@@ -2326,7 +2738,7 @@ with tabs[9]:
         )
         st.markdown(table_kw_html, unsafe_allow_html=True)
     else:
-        st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν έχετε καταχωρήσει Tags / Keywords ακόμα. Προσθέστε ένα παραπάνω!</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν έχετε καταχωρήσει Tags / Keywords ακόμα. Κάντε Import CSV ή Εισαγωγή Tags από τα βίντεό σας!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
 # 11. IDEAS

@@ -850,7 +850,6 @@ def _normalize_competition_gr(raw_val):
     return str(raw_val).strip()
 
 def _read_flexible_csv_bytes(raw_bytes):
-    """Διαβάζει UTF-8, UTF-16 (Google Keyword Planner), CP1253, με comma, tab ή semicolon, βρίσκοντας αυτόματα τη γραμμή κεφαλίδας."""
     encodings = ["utf-8-sig", "utf-16", "utf-16-le", "utf-8", "cp1253", "latin1"]
     seps = [None, ",", "\t", ";"]
     header_hints = ["keyword", "λέξη-κλειδί", "λεξη-κλειδι", "tag", "traffic source", "πηγή επισκεψιμότητας", "search term", "όρος αναζήτησης"]
@@ -875,7 +874,6 @@ def _read_flexible_csv_bytes(raw_bytes):
                 kwargs = {"sep": sep, "engine": "python"} if sep is None else {"sep": sep}
                 df = pd.read_csv(io.StringIO(sub_text), **kwargs)
                 if df is not None and len(df.columns) >= 1 and not df.empty:
-                    # Βεβαιωνόμαστε ότι αν είχε tab/semicolon δεν βγήκε 1 ενιαία στήλη με \t
                     if len(df.columns) == 1 and ("\t" in df.columns[0] or ";" in df.columns[0]):
                         continue
                     return df
@@ -1026,7 +1024,6 @@ def import_keywords_csv_or_zip(uploaded_file, db):
     return added, updated
 
 def fetch_my_video_tags_into_keywords(api_key, db):
-    """Τραβάει όλα τα tags από τα βίντεο του καναλιού σου (~3 API units) και τα περνάει στα Keywords."""
     analytics_list = db.get("analytics", [])
     vid_ids = [a.get("videoId") for a in analytics_list if a.get("videoId")]
     if not vid_ids:
@@ -1037,7 +1034,7 @@ def fetch_my_video_tags_into_keywords(api_key, db):
     if not unique_ids:
         return 0, 0
 
-    tag_best_video = {}  # tag_lower -> (tag_display, best_title, best_views)
+    tag_best_video = {}
     for i in range(0, len(unique_ids), 50):
         batch = unique_ids[i:i+50]
         url = (
@@ -1104,7 +1101,6 @@ def fetch_youtube_autocomplete(query):
     return []
 
 def check_youtube_ranks(api_key, my_channel_id, kw_items):
-    """Ελέγχει τη θέση (#1-#50) του καναλιού σου στο YouTube Search (έως 15 keywords ανά κλικ)."""
     checked = 0
     for kw in kw_items[:15]:
         tag = kw.get("tag", "").strip()
@@ -1205,7 +1201,7 @@ def load_from_github():
             "Authorization": f"token {GITHUB_TOKEN}",
             "Accept": "application/vnd.github.v3+json"
         }
-        r_get = requests.get(url, headers=headers, timeout=10)
+        r_get = requests.get(url, headers=headers, timeout=15)
         if r_get.status_code == 200:
             content_b64 = r_get.json().get("content", "")
             if content_b64:
@@ -1307,12 +1303,6 @@ def load_data():
     data = get_default_data()
     save_data(data)
     return data
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return ensure_schema(data)
-    except Exception:
-        return get_default_data()
 
 def save_data(data):
     with open(DATA_FILE, "w", encoding="utf-8") as f:
@@ -1627,11 +1617,13 @@ with st.sidebar:
     if GITHUB_TOKEN and GITHUB_REPO:
         st.success("🟢 **Cloud Sync: Ενεργό**\n\nΌλα αποθηκεύονται & επαναφέρονται αυτόματα από το GitHub!")
     else:
+        st.warning("⚠️ **Cloud Sync: Ανενεργό**\n\nΒάλτε το `GITHUB_TOKEN` & `GITHUB_REPO` στα Secrets για αυτόματο Auto-Save.")
+
     if "gh_sync_msg" in st.session_state:
         st_type, st_msg = st.session_state["gh_sync_msg"]
-    if st_type == "ok":
+        if st_type == "ok":
             st.info(f"☁️ {st_msg}")
-    elif st_type == "err":
+        elif st_type == "err":
             st.error(f"❌ GitHub Save Απέτυχε: {st_msg}")
 
     try:
@@ -2506,13 +2498,12 @@ with tabs[8]:
         st.markdown("<div style='text-align: center; color: #38bdf8; font-weight:800; padding: 40px 0;'>Δεν βρέθηκαν στατιστικά βίντεο. Πάτησε <b>🔄 Sync Όλων των Βίντεο & Stats (Auto)</b> παραπάνω!</div>", unsafe_allow_html=True)
 
 # ------------------------------------------
-# 10. KEYWORDS & TAG SCORE INTELLIGENCE (IMPORT CSV + AUTO TAGS + AUTOCOMPLETE + RANK)
+# 10. KEYWORDS & TAG SCORE INTELLIGENCE
 # ------------------------------------------
 with tabs[9]:
     st.markdown("<h3 style='color:#38bdf8; font-weight:800;'>🔑 YouTube Keywords & Tag Score Intelligence</h3>", unsafe_allow_html=True)
     keywords_list = st.session_state.db.get("keywords", [])
 
-    # --- ΓΡΗΓΟΡΗ ΕΡΕΥΝΑ + AUTOCOMPLETE ---
     col_q1, col_q2, col_q3, col_q4 = st.columns([2.3, 1.0, 1.0, 1.2])
     with col_q1:
         quick_kw = st.text_input("🔎 Γρήγορη Έρευνα Tag / Keyword:", placeholder="π.χ. Spinning για Λαβράκια...")
@@ -2568,7 +2559,6 @@ with tabs[9]:
                     st.session_state.kw_autocomplete_res = []
                     st.rerun()
 
-    # --- ΜΠΑΡΑ ΑΥΤΟΜΑΤΩΝ ΕΡΓΑΛΕΙΩΝ & IMPORT CSV ---
     col_kw_t1, col_kw_t2, col_kw_t3 = st.columns([1.6, 1.5, 1.5])
     with col_kw_t1:
         if st.button("🔄 Εισαγωγή Tags από τα Βίντεό μου", key="btn_pull_my_tags", use_container_width=True):
@@ -2592,7 +2582,6 @@ with tabs[9]:
                 if not my_cid:
                     st.error("❌ Δεν βρέθηκε το Channel ID σου.")
                 else:
-                    # Προτεραιότητα σε όσα δεν έχουν ακόμα YouTube Rank
                     to_check = [k for k in keywords_list if str(k.get("my_rank", "—")).strip() in ["", "—", "-"]]
                     if not to_check:
                         to_check = keywords_list
@@ -2615,7 +2604,6 @@ with tabs[9]:
             use_container_width=True
         )
 
-    # --- IMPORT CSV / ZIP EXPANDER ---
     with st.expander("📥 Import Keywords από CSV / ZIP (YouTube Studio • Google Keyword Planner • TubeBuddy / Excel)"):
         st.markdown(
             "Υποστηρίζει αυτόματα:<br>"
